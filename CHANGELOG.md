@@ -1,4 +1,106 @@
 # Changelog
+## Classic 炸弹边界完整车辆总路程比较 - 2026-08-20
+
+### Fixed
+
+- Classic 炸弹路线执行前现在会检查 MOVE 边界上的一步完成机会，但不再以“剩余
+  Hungarian 有有限解”作为采用条件。最终同时预测两条完整可执行后缀：继续当前炸弹
+  计划，以及立即推箱一格后重规划同一炸墙；代价均为 car 从当前边界直到所有箱完成的
+  实际网格行驶总路程。
+- 只有 `candidate_total < baseline_total` 才中断原炸弹路线；相等、任一分支不能完整
+  预测或资源耗尽都保留原计划。静态 PUSH 距离只继续用于 admissible 下界和路径质量
+  审查，不参与最终二选一。
+- baseline 复用已选炸弹路线的真实剩余段，candidate 从推后状态重规划；已走 MOVE
+  前缀按逐段 Manhattan 格数扣除，不能把斜向 MOVE 的一个 Action 错算成一格。
+- 根因是炸弹执行链此前没有普通/staging 路线的一步完成检查；第一版补齐检查后又发现
+  当前拓扑下剩余箱不可解，必须模拟计划爆炸后的未来拓扑。仅判断炸后可解仍不足以决定
+  是否先推，因此最终收敛为完整车辆总路程严格比较。全部逻辑只读取当前状态和通用规则。
+
+### Path, Time And Verification
+
+- 定向 index 6：相邻箱 `(5,11)->(5,12)` 在 step 1 完成；全图由原炸弹优先路线
+  `113` 格降为 `109` 格，45 moves，8/8 箱完成，canonical SHA-256 为
+  `1C97B213...6210D54`。逐箱反推、格点回访、额外 PUSH、延迟一步完成和 replay
+  invariant 均为 0。
+- 固定 Classic `0..12,24..28`：18/18 完成、活动箱清零、违规/反推/回访/延迟一步
+  完成均为 0；平均 `1321.3ms`，批次最大 `2839ms`。index 25 唯一 2 格额外 PUSH
+  仍由相邻箱占用 `(7,5)` 支撑位与 `(6,5)` 墙共同强制。单图冷启动 index 6 约
+  `3185ms`；完整双分支比较无法在不退回近似 suffix 的前提下继续缩减，仍远低于 5 秒。
+- Semantic index 13=`1889ms`、Bomb index 13=`1406ms`，均完成且违规 0；固定样本
+  Semantic index 14=`1852ms`，保留既有 closure 批量推断标注，未重抽。
+- 21/21 host、121/121 Python、13 项求解器源码门禁和 `git diff --check` 通过。
+  全目录额外扫描仍有一个与本轮无关的旧 `verify_s_curve_jerk_wiring.ps1` 字面映射断言
+  失败；没有为该旧断言修改运动参数链。
+- 正式 ARMCLANG V6.24 `-r` 全量构建：`Code=654420 RO-data=41740 RW-data=1632
+  ZI-data=14448868`，0 error / 0 warning；AXF SHA-256 为
+  `F3F696ECE5B5D9C74AD2EDBF6B0D564E643112A40AD25E3EBCE8A9B653410081`。固件已下载，
+  日志包含 `Erase Done / Programming Done / Application running / Flash Load finished`，
+  COM12/115200 最终 `sdbg_*` 复验通过。仓库没有 `adbg` 命令。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：baseline/candidate 都是从同一当前边界到全局完成的 car 网格总路程。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：所有预测状态和路径均在局部事务中，退出自动回滚，无跨图状态。
+- [x] 流程/结构 5 路对称：只在 Classic 炸弹执行统一入口增加前置决策；最终仍走统一
+  step-by-step 执行器，Semantic/Bomb 调度和失败收口保持原结构。
+
+## Classic 墙体感知分配与逐箱路径审查 - 2026-08-20
+
+### Fixed
+
+- 修复 GENERAL task-span 只物化 relaxed Hungarian 已分配边、只要任一边可执行就停止
+  扫描替代边的问题。静态独立配对在相邻箱互相占用推位时可能仍然可执行，但真实路线
+  会多推、绕区，旧逻辑却不会重新展开完整候选。
+- 每条真实路线现在用“实际 PUSH 数 - 墙体静态反向推箱最短距离”度量额外推步，
+  不再用 Manhattan 单调性误罚绕墙必需路径。已分配边只要不可执行或出现额外推步，
+  GENERAL 才扩展其余尚未尝试的候选；正常零额外推步状态仍只评估 N 条边。
+- 扩展后的 Hungarian 使用严格字典序：先最小化总额外 PUSH，再最小化总静态推距；
+  执行顺序仍使用真实 A* 的车辆距离、转折和路线形态。编码由任务数和当前矩阵上界
+  数学推导，不使用经验权重。
+- 4 箱以上 bounded 深度保持 3、每层宽度保持 3；无炸弹的深度末端使用墙体静态
+  反向推箱 Hungarian 下界，避免为后缀重复跑完整 A*。没有地图、坐标、动作序号、
+  历史路径或耗时特判。
+
+### Path And Time Audit
+
+- 定向 index 2：`(3,4)->(3,7)` 在 step 5 直接完成；`(4,4)` 不再先推向错误区域，
+  最终路线为 `(4,4)->(8,4)->(8,10)`。定向/全量耗时约 0.9-1.0 秒。
+- index 25 的异常箱由 14 PUSH、静态下界 8（额外 6）降为 7 PUSH、静态下界 5
+  （额外 2）。剩余 2 格有当前物理状态证明：右推需要的 `(7,5)` 被相邻箱占据；
+  上推到 `(6,6)` 后转右所需的 `(6,5)` 是墙，只能经第 5 行开口绕一格再返回。
+  无反推、无格点回访，整图 110 格，约 0.6 秒。
+- 固定 Classic `0..12,24..28`：18/18 完成、活动箱清零、replay 违规 0、反推 0、
+  回访 0、延迟一步完成机会 0。最大求解耗时 index 5=`2882ms`；18/18 均小于 3 秒，
+  0 张超过 5 秒。
+- Semantic index 13=`1933ms`，Bomb index 13=`1444ms`，均完成且违规 0；固定随机
+  Semantic index 14=`1933ms`、163 格/96 moves、canonical SHA 保持
+  `0EE8CEF9...A61B6585`，仅保留既有 closure 批量推断标注提示。
+- 新增 replay 逐箱审查：实体轨迹、PUSH 格数、直接反推、重复格、静态反向推箱下界、
+  额外推步、中途目标穿越和零接近完成机会。完整证据见
+  `docs/实验日志/20260820/classic-wall-aware-bounded/README.md`。
+- 21/21 host 策略测试、121/121 Python 源码/回放测试、13/13 求解器源码门禁及
+  `git diff --check` 通过。正式 ARMCLANG V6.24 全量构建为 `Code=648156
+  RO-data=41652 RW-data=1632 ZI-data=14448868`、0 error / 0 warning；AXF SHA-256
+  为 `E7B7D93A669CFD3927C580B12A4A524640A7624C183BB3D186801F472E703A4C`。
+  下载包含 `Erase Done / Programming Done / Application running / Flash Load finished`；
+  COM12/115200 的 RT-Thread 启动及 `list_thread` 复验正常。
+
+### Rejected Experiment
+
+- 曾仅在 bounded 根前三候选已出现额外推步时，再增加最多三条 assigned 边；index 25
+  路径、哈希和 2 格动态绕行完全不变，说明该决定不在此层前沿。实验代码已撤销，
+  没有用无收益的搜索扩宽换取更长耗时。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：所有代价都来自当前路线 PUSH 数和当前墙体反向推箱距离；严格
+  字典序上界由当前任务数推导，无地图常量或经验权重。
+- [x] helper 选档正确：未调用或修改运动 profile、bucket、direction helper。
+- [x] global 残留：新增矩阵、尝试位和 memo 都是本轮求解局部状态，无跨图 warm 决策。
+- [x] 流程/结构 5 路对称：Classic 仍走统一 step-by-step 执行器；Semantic/Bomb
+  调度、动作标注、事务回滚和失败出口保持原结构。
+
 ## Classic 虚假 blocker staging 物理前置修复 - 2026-08-19
 
 ### Fixed

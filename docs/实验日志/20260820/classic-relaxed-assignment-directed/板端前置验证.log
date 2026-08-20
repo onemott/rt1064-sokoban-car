@@ -1,0 +1,764 @@
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=174668 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+ERROR: move_to_position_continuous SOFT timeout (>20000ms) at (0.00,35.35)
+[NOMAP] Departure failed: TIMEOUT target=(0.00, 35.00)
+[SD-ERR] code=5 reason=TIMEOUT
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=199661 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 PHY] reject=dedup tick=199849 delta=200
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+ERROR: move_to_position_continuous SOFT timeout (>20000ms) at (0.00,35.35)
+[NOMAP] Departure failed: TIMEOUT target=(0.00, 35.00)
+[SD-ERR] code=5 reason=TIMEOUT
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=220361 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=227676 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[KEY4 PHY] reject=dedup tick=227729 delta=120
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+ERROR: move_to_position_continuous SOFT timeout (>20000ms) at (0.00,35.35)
+[NOMAP] Departure failed: TIMEOUT target=(0.00, 35.00)
+[SD-ERR] code=5 reason=TIMEOUT
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+ERROR: move_to_position_continuous SOFT timeout (>20000ms) at (0.00,35.35)
+[NOMAP] Departure failed: TIMEOUT target=(0.00, 35.00)
+[SD-ERR] code=5 reason=TIMEOUT
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] SWITCH3 HIGH (Left zone), moving RIGHT globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=269557 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(35,12) pose_cm=(0,0,0) err_cm=(35,12) joy_x100=(-9,-28,0) lim_x100=4
+ERROR: move_to_position_continuous SOFT timeout (>20000ms) at (35.33,12.11)
+[NOMAP] Departure failed: TIMEOUT target=(35.00, 12.00)
+[SD-ERR] code=5 reason=TIMEOUT
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=292899 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=313119 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[KEY4 MAIN] src=phy/manual state=IDLE abs_rx=0 abs_ok=0 abs_seq=0
+[KEY4 SAFE] src=phy/manual tick=313641 state=IDLE busy=0 map_len=0
+[KEY4 SAFE] src=phy/manual reject=auto_solve_enabled
+[MANUAL] KEY4 ignored. ret=-10 state=IDLE obs=1
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DEPART_DIR] KEY3 select FWD (pid_tuning=0)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> DISARMED (off)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[DUCT_FAN] KEY2 toggle -> ARMED (on)
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+Warning: leave_start is already running; requesting cooperative stop.
+INFO: move_to_position_continuous canceled by external request
+[NOMAP] Departure failed: CANCELED target=(0.00, 35.00)
+[SD-ERR] code=5 reason=CANCELED
+[UART8] -> MODE:STARTZONE
+[START-HANDOFF][OFF] DEPARTING_LEGACY -> IDLE : departure move failed
+[START-HANDOFF][OFF] IDLE -> TRIGGERING_DEPARTURE : stable NOMAP confirmed, launching leave-start thread
+[UART8] -> MODE:STARTZONE
+[NOMAP] Starting automatic departure from start zone (handoff_mode=OFF)...
+[NOMAP] No fresh ABS before departure, fallback to existing current_position.
+[START-ZONE] Recorded physical heading before departure: 0 deg
+[NOMAP] 手动发车, moving DOWN globally...
+[START-HANDOFF][OFF] TRIGGERING_DEPARTURE -> DEPARTING_LEGACY : handoff mode off, finish departure before requesting map
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] move_to_position_continuous tgt_cm=(0,35) pose_cm=(0,0,0) err_cm=(0,35) joy_x100=(-29,0,0) lim_x100=4
+[AUTO CMD] m
+msh >
+msh >list_memheap
+memheap   pool size  max used size available size
+-------- ---------- ------------- --------------
+sdram    17203232   4168          17199064
+heap     167812     165824        1988 
+msh >
+msh >list_thread
+thread   pri  status      sp     stack size max used left tick  error
+-------- ---  ------- ---------- ----------  ------  ---------- ---
+leave_st  17  suspend 0x0000037c 0x00000800    43%   0x0000000a 000
+display   19  suspend 0x0000012c 0x00001000    10%   0x0000000b 000
+omvwd     10  suspend 0x000000b4 0x00000800    08%   0x0000000a 000
+omvmap    11  suspend 0x0000047c 0x00002000    14%   0x0000000a 000
+buzzer    12  suspend 0x000000e8 0x00000c00    07%   0x00000002 000
+tshell    21  running 0x00000234 0x0000c000    01%   0x00000006 000
+tidle0    31  ready   0x00000054 0x00000100    64%   0x00000003 000
+main      19  suspend 0x000005c0 0x00018000    01%   0x00000011 000
+msh >
+msh >sdbg_list
+[SDBG] Available maps:
+  [0] map_30  (Classic)
+  [1] map_31  (Classic)
+  [2] map_32  (Classic)
+  [3] map_33  (Classic)
+  [4] map_34  (Classic)
+  [5] map_35  (Classic)
+  [6] map_36  (Classic)
+  [7] map_37  (Classic)
+  [8] map_38  (Classic)
+  [9] map_39  (Classic)
+  [10] map_40  (Classic)
+  [11] map_42  (Classic)
+  [12] map_43  (Classic)
+  [13] map_44  (Semantic)
+  [14] map_t0  (Semantic)
+  [15] map_t1  (Semantic)
+  [16] map_t2  (Semantic)
+  [17] map_t3  (Semantic)
+  [18] map_t4  (Semantic)
+  [19] map_n0  (Semantic)
+  [20] map_n1  (Semantic)
+  [21] map_n2  (Semantic)
+  [22] map_n3  (Semantic)
+  [23] map_n4  (Semantic)
+  [24] map_m0  (Classic)
+  [25] map_m1  (Classic)
+  [26] map_m2  (Classic)
+  [27] map_m3  (Classic)
+  [28] map_m4  (Classic)
+msh >
+msh >

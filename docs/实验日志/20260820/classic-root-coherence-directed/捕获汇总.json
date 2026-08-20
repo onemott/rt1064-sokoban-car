@@ -1,0 +1,897 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": "delimited-v3",
+  "reference_v3": {
+    "schema": "fast_solve-reference-v3",
+    "map_count": 14,
+    "map_digests": {
+      "0": "0768FB05C7441BE8A70B4EEB7D8EB79F78457824B22D11680178D36C89904844",
+      "31": "DA824B86EC3B526E4C1D236F6470032E199CB76666BF33CA79B0ED8A06282B11",
+      "32": "1B583F55922DACD32C9CEBEDA7767C7E3883A241E794264E2AA5A9B8308444F6",
+      "33": "1EDC47B2B7B752C523EDB2944754EA7807A25F34608B1653D9E77B04D82B13F0",
+      "34": "176AAC8EAD7CDAF4A904C10670EE178FDED0987FE6C11F02DAA588431D37B92E",
+      "35": "2AC2EE5787E463FAA61745DB9351EF8688A61172BC70969BDC3B5EF95C1A30C9",
+      "36": "A959A85B57B4C39FDA0DAD64706D24BA313C6394151A73573697D47318BB33A7",
+      "37": "D3F7D2912832770F5E8D5E4F7D1F667BAB75C9700B8D529F2FF46A6B97054520",
+      "38": "5A60E9530B30CFF3940871508D8CADBF211CABA632ED2FDFB40E735DD1C804FE",
+      "39": "CFE19E867717114C3028C545D39B00B6D3003577D5C47582CE75B583011A6B42",
+      "40": "EE9E117099426F3F08A91049ECB2FEC8015B644AC0162E9FB174E2A21055AA7E",
+      "41": "08588FEB7D4C6AB1CE6F054233B4DEA9B2F98596691E3FB096AD28E8781F10E9",
+      "43": "5CBAF01F5F13166952DF960F96ACDF3023FDF51F5497843E70DB237B3A14EEE6",
+      "44": "D5201D420A52844F9F2F5742FE76875AD60386162D955159BE23591199C27D67"
+    },
+    "map_registry_sha256": "8F4BE5C7C8FCAD76246CFCD04217F46E9DF4735EE48AF8D780B3768E705756A2",
+    "mode": "Classic",
+    "blast_radius": 1,
+    "solver_commit": "f32cfc0",
+    "solver_tree": "dirty",
+    "config_sha256": "5CBA496814AC5C526A661BD6497D5D0FDC9DDAAD889953AE6ECFC0A5D698EB7A",
+    "axf_sha256": "B4A991DCD7E3CE9427AE6C96E1EDB62A606763A9507A78B087AEE65B81CD9D05"
+  },
+  "started_at": "2026-08-20T02:02:27+0800",
+  "maps": [
+    {
+      "index": 2,
+      "map_digest": null,
+      "mode": "Classic",
+      "blast_radius": 1,
+      "mode_ok": true,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 2,
+      "ai_sha256": "B41158DA489FAD2F4168D1892818683FD86A4F4DBE73CD4C35AC42C22ADE28AD",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 11.542,
+      "elapsed_ms": 5636,
+      "frames": 59,
+      "moves": 58,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 140,
+      "vehicle_direction_changes": 55,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 58,
+        "pushed_object_change_frames": 20,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 0,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 0,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0,
+        "semantic_pair_count": null,
+        "semantic_observation_upper_bound": null,
+        "semantic_verification_transitions": 0,
+        "multi_semantic_verification_frames": 0,
+        "invalid_semantic_verifications": 0,
+        "split_same_direction_push_runs": 1
+      },
+      "replay_invariant_violations": [],
+      "classic_route_quality": {
+        "box_count": 9,
+        "boxes": [
+          {
+            "track": 0,
+            "label": "$",
+            "start": [
+              2,
+              4
+            ],
+            "final": [
+              4,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 27,
+            "pushes": [
+              {
+                "step": 24,
+                "from": [
+                  2,
+                  4
+                ],
+                "to": [
+                  2,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 6,
+                "delivered": false
+              },
+              {
+                "step": 27,
+                "from": [
+                  2,
+                  10
+                ],
+                "to": [
+                  4,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                4
+              ],
+              [
+                2,
+                5
+              ],
+              [
+                2,
+                6
+              ],
+              [
+                2,
+                7
+              ],
+              [
+                2,
+                8
+              ],
+              [
+                2,
+                9
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ],
+              [
+                4,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 1,
+            "label": "$",
+            "start": [
+              2,
+              8
+            ],
+            "final": [
+              3,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 13,
+            "pushes": [
+              {
+                "step": 10,
+                "from": [
+                  2,
+                  8
+                ],
+                "to": [
+                  2,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 13,
+                "from": [
+                  2,
+                  10
+                ],
+                "to": [
+                  3,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                8
+              ],
+              [
+                2,
+                9
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 2,
+            "label": "$",
+            "start": [
+              3,
+              4
+            ],
+            "final": [
+              8,
+              8
+            ],
+            "final_state": "done",
+            "delivered_step": 58,
+            "pushes": [
+              {
+                "step": 55,
+                "from": [
+                  3,
+                  4
+                ],
+                "to": [
+                  8,
+                  4
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 5,
+                "delivered": false
+              },
+              {
+                "step": 58,
+                "from": [
+                  8,
+                  4
+                ],
+                "to": [
+                  8,
+                  8
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                3,
+                4
+              ],
+              [
+                4,
+                4
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                6,
+                4
+              ],
+              [
+                7,
+                4
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                8,
+                7
+              ],
+              [
+                8,
+                8
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 2
+          },
+          {
+            "track": 3,
+            "label": "$",
+            "start": [
+              4,
+              4
+            ],
+            "final": [
+              8,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 38,
+            "pushes": [
+              {
+                "step": 31,
+                "from": [
+                  4,
+                  4
+                ],
+                "to": [
+                  4,
+                  5
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 35,
+                "from": [
+                  4,
+                  5
+                ],
+                "to": [
+                  8,
+                  5
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 4,
+                "delivered": false
+              },
+              {
+                "step": 38,
+                "from": [
+                  8,
+                  5
+                ],
+                "to": [
+                  8,
+                  7
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                4,
+                4
+              ],
+              [
+                4,
+                5
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                6,
+                5
+              ],
+              [
+                7,
+                5
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                8,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 4,
+            "label": "$",
+            "start": [
+              5,
+              10
+            ],
+            "final": [
+              8,
+              9
+            ],
+            "final_state": "done",
+            "delivered_step": 20,
+            "pushes": [
+              {
+                "step": 14,
+                "from": [
+                  5,
+                  10
+                ],
+                "to": [
+                  6,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 17,
+                "from": [
+                  6,
+                  10
+                ],
+                "to": [
+                  6,
+                  9
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 20,
+                "from": [
+                  6,
+                  9
+                ],
+                "to": [
+                  8,
+                  9
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                5,
+                10
+              ],
+              [
+                6,
+                10
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                7,
+                9
+              ],
+              [
+                8,
+                9
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 5,
+            "label": "$",
+            "start": [
+              6,
+              4
+            ],
+            "final": [
+              3,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 40,
+            "pushes": [
+              {
+                "step": 2,
+                "from": [
+                  6,
+                  4
+                ],
+                "to": [
+                  6,
+                  7
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": false
+              },
+              {
+                "step": 40,
+                "from": [
+                  6,
+                  7
+                ],
+                "to": [
+                  3,
+                  7
+                ],
+                "direction": [
+                  -1,
+                  0
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                6,
+                4
+              ],
+              [
+                6,
+                5
+              ],
+              [
+                6,
+                6
+              ],
+              [
+                6,
+                7
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                4,
+                7
+              ],
+              [
+                3,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 1,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 6,
+            "label": "$",
+            "start": [
+              6,
+              8
+            ],
+            "final": [
+              8,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 51,
+            "pushes": [
+              {
+                "step": 42,
+                "from": [
+                  6,
+                  8
+                ],
+                "to": [
+                  6,
+                  12
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": false
+              },
+              {
+                "step": 45,
+                "from": [
+                  6,
+                  12
+                ],
+                "to": [
+                  9,
+                  12
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 3,
+                "delivered": false
+              },
+              {
+                "step": 48,
+                "from": [
+                  9,
+                  12
+                ],
+                "to": [
+                  9,
+                  10
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 51,
+                "from": [
+                  9,
+                  10
+                ],
+                "to": [
+                  8,
+                  10
+                ],
+                "direction": [
+                  -1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                6,
+                8
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                6,
+                10
+              ],
+              [
+                6,
+                11
+              ],
+              [
+                6,
+                12
+              ],
+              [
+                7,
+                12
+              ],
+              [
+                8,
+                12
+              ],
+              [
+                9,
+                12
+              ],
+              [
+                9,
+                11
+              ],
+              [
+                9,
+                10
+              ],
+              [
+                8,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 3,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 7,
+            "label": "$",
+            "start": [
+              7,
+              4
+            ],
+            "final": [
+              7,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 5,
+            "pushes": [
+              {
+                "step": 5,
+                "from": [
+                  7,
+                  4
+                ],
+                "to": [
+                  7,
+                  7
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                4
+              ],
+              [
+                7,
+                5
+              ],
+              [
+                7,
+                6
+              ],
+              [
+                7,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 8,
+            "label": "$",
+            "start": [
+              8,
+              2
+            ],
+            "final": [
+              8,
+              6
+            ],
+            "final_state": "done",
+            "delivered_step": 8,
+            "pushes": [
+              {
+                "step": 8,
+                "from": [
+                  8,
+                  2
+                ],
+                "to": [
+                  8,
+                  6
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                8,
+                2
+              ],
+              [
+                8,
+                3
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          }
+        ],
+        "direct_reversals": 0,
+        "revisited_cells": 0,
+        "nonmonotone_push_cells": 3,
+        "interrupted_push_runs": 1,
+        "intermediate_target_crossings": 4,
+        "zero_approach_target_opportunities": 2,
+        "deferred_zero_approach_target_opportunities": 0,
+        "deferred_zero_approach_details": [],
+        "tracking_errors": []
+      }
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-08-20T02:02:42+0800"
+}

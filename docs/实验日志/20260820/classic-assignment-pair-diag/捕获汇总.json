@@ -1,0 +1,43 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": null,
+  "reference_v3": null,
+  "started_at": "2026-08-20T00:45:49+0800",
+  "maps": [
+    {
+      "index": 2,
+      "map_digest": null,
+      "mode": null,
+      "blast_radius": null,
+      "mode_ok": true,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": null,
+      "ai_canonical_ok": null,
+      "ai_map_index": null,
+      "ai_sha256": null,
+      "solved": "YES",
+      "active_boxes_final": 9,
+      "wall_seconds": 6.52,
+      "elapsed_ms": 4170,
+      "frames": 45,
+      "moves": 44,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": null,
+      "vehicle_direction_changes": null,
+      "vehicle_grid_distance_source": null,
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": null,
+      "replay_invariant_violations": null,
+      "classic_route_quality": null
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-08-20T00:46:00+0800"
+}

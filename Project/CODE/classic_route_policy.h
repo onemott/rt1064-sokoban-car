@@ -2,6 +2,7 @@
 
 struct ClassicRouteHorizonRank {
     bool feasible;
+    int incoherent_push_cells;
     int exact_distance;
     int suffix_estimate;
     int vehicle_turns;
@@ -52,6 +53,7 @@ inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
 }
 
 struct ClassicPairingRank {
+    int incoherent_push_cells;
     int box_work;
     int vehicle_distance;
     int vehicle_turns;
@@ -62,6 +64,7 @@ struct ClassicPairingRank {
 };
 
 struct ClassicSequenceRank {
+    int incoherent_push_cells;
     int box_work;
     int vehicle_distance;
     int vehicle_turns;
@@ -73,6 +76,9 @@ struct ClassicSequenceRank {
 
 inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
                                         ClassicPairingRank current) {
+    if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
+        return candidate.incoherent_push_cells < current.incoherent_push_cells;
+    }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
@@ -96,6 +102,9 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
 
 inline bool classic_sequence_rank_better(ClassicSequenceRank candidate,
                                          ClassicSequenceRank current) {
+    if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
+        return candidate.incoherent_push_cells < current.incoherent_push_cells;
+    }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
@@ -257,6 +266,16 @@ inline bool classic_progress_prefix_can_continue_fresh_chain(
            staged_target_index >= 0;
 }
 
+// A non-completing prefix is a recovery tool. Once the current state already
+// has an executable route that completes a box, interrupting it with partial
+// work only adds a stop/replan boundary and can defer the same box arbitrarily.
+inline bool classic_progress_prefix_search_needed(
+    bool completing_route_found,
+    bool prefix_already_used_since_completion) {
+    return !completing_route_found &&
+           !prefix_already_used_since_completion;
+}
+
 inline bool classic_route_horizon_rank_better(
     ClassicRouteHorizonRank candidate,
     ClassicRouteHorizonRank current,
@@ -264,6 +283,9 @@ inline bool classic_route_horizon_rank_better(
     if (candidate.feasible != current.feasible) return candidate.feasible;
     if (!candidate.feasible) return false;
 
+    if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
+        return candidate.incoherent_push_cells < current.incoherent_push_cells;
+    }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
@@ -362,6 +384,20 @@ inline bool classic_safe_prefix_target_switch_keeps_direction(
            classic_route_abs(candidate_col_delta) == 1;
 }
 
+inline bool classic_safe_prefix_stops_before_target(
+    int player_row,
+    int player_col,
+    int box_row,
+    int box_col,
+    int target_row,
+    int target_col) {
+    const int push_row = box_row - player_row;
+    const int push_col = box_col - player_col;
+    return classic_route_abs(push_row) + classic_route_abs(push_col) == 1 &&
+           target_row == box_row + push_row &&
+           target_col == box_col + push_col;
+}
+
 inline bool classic_deferred_safe_prefix_can_append(
     int pending_box_index,
     int candidate_box_index,
@@ -444,6 +480,134 @@ inline int classic_box_route_step_penalty(
         }
     }
     return penalty;
+}
+
+inline bool classic_box_route_step_is_coherent(
+    int box_row,
+    int box_col,
+    int next_row,
+    int next_col,
+    int target_row,
+    int target_col) {
+    const int before_distance =
+        classic_route_abs(box_row - target_row) +
+        classic_route_abs(box_col - target_col);
+    const int after_distance =
+        classic_route_abs(next_row - target_row) +
+        classic_route_abs(next_col - target_col);
+    if (after_distance > before_distance) return false;
+
+    return !((box_row == target_row && next_row != target_row) ||
+             (box_col == target_col && next_col != target_col) ||
+             ((box_row - target_row) * (next_row - target_row) < 0) ||
+             ((box_col - target_col) * (next_col - target_col) < 0));
+}
+
+// Compare a concrete box route with the wall-only reverse-push lower bound.
+// Unlike Manhattan monotonicity, this does not penalize a detour that is
+// physically required to get around a wall or obtain pushing support.
+inline int classic_route_push_excess(int actual_push_cells,
+                                     int static_push_distance,
+                                     int infinity) {
+    if (actual_push_cells < 0 || actual_push_cells >= infinity ||
+        static_push_distance < 0 || static_push_distance >= infinity) {
+        return 0;
+    }
+    return actual_push_cells > static_push_distance
+         ? actual_push_cells - static_push_distance
+         : 0;
+}
+
+inline bool classic_relaxed_assignment_edge_requires_expansion(
+    bool route_materialized,
+    int push_excess_cells) {
+    return !route_materialized || push_excess_cells > 0;
+}
+
+// Encode a lexicographic assignment objective without a tuned weight.  One
+// unit of primary cost dominates the largest possible secondary sum across
+// every assignment row.
+inline int classic_lexicographic_assignment_cost(int primary,
+                                                 int secondary,
+                                                 int row_count,
+                                                 int max_secondary,
+                                                 int infinity) {
+    if (primary < 0 || secondary < 0 || row_count <= 0 ||
+        max_secondary < 0 || primary >= infinity || secondary >= infinity) {
+        return infinity;
+    }
+    const long long dominance =
+        (long long)row_count * (long long)max_secondary + 1LL;
+    const long long encoded =
+        (long long)primary * dominance + (long long)secondary;
+    return encoded < infinity ? (int)encoded : infinity;
+}
+
+inline bool classic_build_static_push_distances(
+    const unsigned char* walls,
+    int rows,
+    int cols,
+    int target_row,
+    int target_col,
+    int infinity,
+    int* distances,
+    int* queue_cells,
+    int capacity) {
+    if (!walls || !distances || !queue_cells || rows <= 0 || cols <= 0 ||
+        rows > capacity / cols || target_row < 0 || target_row >= rows ||
+        target_col < 0 || target_col >= cols ||
+        walls[target_row * cols + target_col]) {
+        return false;
+    }
+
+    const int cell_count = rows * cols;
+    for (int i = 0; i < cell_count; ++i) distances[i] = infinity;
+
+    const int target_cell = target_row * cols + target_col;
+    distances[target_cell] = 0;
+    int head = 0;
+    int tail = 0;
+    queue_cells[tail++] = target_cell;
+    const int dr[4] = {-1, 1, 0, 0};
+    const int dc[4] = {0, 0, -1, 1};
+
+    while (head < tail) {
+        const int current = queue_cells[head++];
+        const int current_row = current / cols;
+        const int current_col = current % cols;
+        for (int d = 0; d < 4; ++d) {
+            const int predecessor_row = current_row - dr[d];
+            const int predecessor_col = current_col - dc[d];
+            const int support_row = predecessor_row - dr[d];
+            const int support_col = predecessor_col - dc[d];
+            if (predecessor_row < 0 || predecessor_row >= rows ||
+                predecessor_col < 0 || predecessor_col >= cols ||
+                support_row < 0 || support_row >= rows ||
+                support_col < 0 || support_col >= cols) {
+                continue;
+            }
+            const int predecessor = predecessor_row * cols + predecessor_col;
+            const int support = support_row * cols + support_col;
+            if (walls[predecessor] || walls[support] ||
+                distances[predecessor] < infinity) {
+                continue;
+            }
+            distances[predecessor] = distances[current] + 1;
+            if (tail >= capacity) return false;
+            queue_cells[tail++] = predecessor;
+        }
+    }
+    return true;
+}
+
+inline bool classic_relaxed_assignment_is_usable(
+    int current_matching,
+    int required_matching,
+    int relaxed_matching,
+    int currently_executable_relaxed_edges) {
+    return required_matching > 0 && current_matching < required_matching &&
+           relaxed_matching == required_matching &&
+           currently_executable_relaxed_edges > 0;
 }
 
 inline int classic_vehicle_direction_index(int delta_row, int delta_col) {
@@ -533,14 +697,160 @@ inline bool classic_progress_staging_next_push_is_usable(
            (!destination_is_dead_end || destination_is_target);
 }
 
+inline bool classic_opportunistic_target_is_reserved_for_other_box(
+    int candidate_box_index,
+    int candidate_target_index,
+    int reserved_target_a,
+    int reserved_owner_a,
+    int reserved_target_b,
+    int reserved_owner_b) {
+    return (candidate_target_index == reserved_target_a &&
+            candidate_box_index != reserved_owner_a) ||
+           (candidate_target_index == reserved_target_b &&
+            candidate_box_index != reserved_owner_b);
+}
+
+struct ClassicOpportunisticCompletionRank {
+    bool feasible;
+    int remaining_assignment_cost;
+    int stable_box_order;
+    int stable_target_order;
+};
+
+inline bool classic_opportunistic_completion_rank_better(
+    ClassicOpportunisticCompletionRank candidate,
+    ClassicOpportunisticCompletionRank current) {
+    if (candidate.feasible != current.feasible) return candidate.feasible;
+    if (!candidate.feasible) return false;
+    if (candidate.remaining_assignment_cost !=
+        current.remaining_assignment_cost) {
+        return candidate.remaining_assignment_cost <
+               current.remaining_assignment_cost;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline bool classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+    bool baseline_complete,
+    int baseline_vehicle_distance,
+    bool candidate_complete,
+    int candidate_vehicle_distance,
+    int infinity) {
+    return baseline_complete && candidate_complete &&
+           baseline_vehicle_distance >= 0 &&
+           baseline_vehicle_distance < infinity &&
+           candidate_vehicle_distance >= 0 &&
+           candidate_vehicle_distance < baseline_vehicle_distance;
+}
+
 inline int classic_route_candidate_limit(int candidate_count,
                                          int exact_search_budget) {
     if (candidate_count <= 0 || exact_search_budget <= 0) return 0;
-    if (candidate_count <= exact_search_budget) return candidate_count;
-    const int large_task_boundary = 2 * exact_search_budget;
-    return candidate_count > large_task_boundary
-         ? exact_search_budget + candidate_count - large_task_boundary
+    // A bounded horizon is a uniform time budget.  Widening the root frontier
+    // as the task table grows multiplies full subtask searches and turns the
+    // budget into a map-size-dependent cost.  The collector already orders
+    // zero-approach opportunities first, so the fixed prefix retains those
+    // physically actionable alternatives without opening an unbounded width.
+    return candidate_count < exact_search_budget
+         ? candidate_count
          : exact_search_budget;
+}
+
+struct ClassicBoundedCandidatePair {
+    int row;
+    int target;
+    bool zero_approach;
+};
+
+inline int classic_collect_bounded_candidate_frontier(
+    const int* cost,
+    int box_count,
+    int target_count,
+    int stride,
+    int infinity,
+    const int* assignment,
+    const int* stable_box_order,
+    const int* stable_target_order,
+    const bool* zero_approach_edges,
+    ClassicBoundedCandidatePair* candidates,
+    int capacity) {
+    if (cost == 0 || assignment == 0 || candidates == 0 ||
+        box_count <= 0 || target_count <= 0 ||
+        stride < box_count || stride < target_count || capacity <= 0) {
+        return 0;
+    }
+
+    int count = 0;
+    const auto stable_box = [&](int row) {
+        return stable_box_order ? stable_box_order[row] : row;
+    };
+    const auto stable_target = [&](int target) {
+        return stable_target_order ? stable_target_order[target] : target;
+    };
+    const auto better = [&](const ClassicBoundedCandidatePair& candidate,
+                            const ClassicBoundedCandidatePair& current) {
+        if (candidate.zero_approach != current.zero_approach) {
+            return candidate.zero_approach;
+        }
+        const int candidate_cost =
+            cost[candidate.row * stride + candidate.target];
+        const int current_cost = cost[current.row * stride + current.target];
+        if (candidate_cost != current_cost) {
+            return candidate_cost < current_cost;
+        }
+        const int candidate_box = stable_box(candidate.row);
+        const int current_box = stable_box(current.row);
+        if (candidate_box != current_box) return candidate_box < current_box;
+        return stable_target(candidate.target) < stable_target(current.target);
+    };
+    const auto insert = [&](int row, int target, bool zero_approach) {
+        if (row < 0 || row >= box_count ||
+            target < 0 || target >= target_count ||
+            cost[row * stride + target] >= infinity) {
+            return;
+        }
+        for (int i = 0; i < count; ++i) {
+            if (candidates[i].row == row && candidates[i].target == target) {
+                return;
+            }
+        }
+
+        const ClassicBoundedCandidatePair candidate = {
+            row, target, zero_approach
+        };
+        int position = count;
+        while (position > 0 && better(candidate, candidates[position - 1])) {
+            --position;
+        }
+        if (position >= capacity) return;
+        const int last = count < capacity ? count : capacity - 1;
+        for (int i = last; i > position; --i) {
+            candidates[i] = candidates[i - 1];
+        }
+        candidates[position] = candidate;
+        if (count < capacity) ++count;
+    };
+
+    for (int row = 0; row < box_count; ++row) {
+        const int target = assignment[row];
+        const bool zero_approach =
+            target >= 0 && target < target_count && zero_approach_edges &&
+            zero_approach_edges[row * stride + target];
+        insert(row, target, zero_approach);
+    }
+    if (zero_approach_edges) {
+        for (int row = 0; row < box_count; ++row) {
+            for (int target = 0; target < target_count; ++target) {
+                if (zero_approach_edges[row * stride + target]) {
+                    insert(row, target, true);
+                }
+            }
+        }
+    }
+    return count;
 }
 
 enum { CLASSIC_ROUTE_MATCHING_MAX_TASKS = 16 };

@@ -55,6 +55,10 @@ BOMB_TOKEN_RE = re.compile(r"\*@\((-?\d+),(-?\d+)\)")
 PUSH_DELTA_RE = re.compile(
     r"(?:box:[^:;]+|bomb):\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\)"
 )
+BOX_PUSH_DELTA_RE = re.compile(
+    r"box:([^:;]+):\((-?\d+),(-?\d+)\)->\((-?\d+),(-?\d+)\):"
+    r"(on|done)->(on|done)"
+)
 TARGET_TOKEN_RE = re.compile(
     r"([^,\s])@\((-?\d+),(-?\d+)\):v(\d+):r([^,\s])"
 )
@@ -358,6 +362,304 @@ def _grid_deltas(delta: str) -> list[tuple[int, int, str, str]]:
         (int(match.group(1)), int(match.group(2)), match.group(3), match.group(4))
         for match in GRID_DELTA_RE.finditer(grid.group(1))
     ]
+
+
+def _axis_cells(
+    start: tuple[int, int], end: tuple[int, int]
+) -> list[tuple[int, int]]:
+    dr = (end[0] > start[0]) - (end[0] < start[0])
+    dc = (end[1] > start[1]) - (end[1] < start[1])
+    if (dr == 0) == (dc == 0):
+        return []
+    distance = abs(end[0] - start[0]) + abs(end[1] - start[1])
+    return [
+        (start[0] + dr * step, start[1] + dc * step)
+        for step in range(1, distance + 1)
+    ]
+
+
+def _parse_sdbg_wall_grid(text: str) -> list[list[bool]]:
+    rows: list[list[bool]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if len(stripped) < 3 or not stripped.startswith("#"):
+            if rows:
+                break
+            continue
+        if any(char not in "#-.$*^v<>ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" for char in stripped):
+            if rows:
+                break
+            continue
+        rows.append([char == "#" for char in stripped])
+    if not rows or any(len(row) != len(rows[0]) for row in rows):
+        return []
+    return rows
+
+
+def _static_reverse_push_distances(
+    walls: list[list[bool]], target: tuple[int, int]
+) -> dict[tuple[int, int], int]:
+    if not walls or not walls[0]:
+        return {}
+    rows = len(walls)
+    cols = len(walls[0])
+    if not (0 <= target[0] < rows and 0 <= target[1] < cols):
+        return {}
+    if walls[target[0]][target[1]]:
+        return {}
+    distances = {target: 0}
+    queue = [target]
+    head = 0
+    while head < len(queue):
+        current = queue[head]
+        head += 1
+        for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            predecessor = (current[0] - dr, current[1] - dc)
+            support = (predecessor[0] - dr, predecessor[1] - dc)
+            if not (
+                0 <= predecessor[0] < rows and
+                0 <= predecessor[1] < cols and
+                0 <= support[0] < rows and
+                0 <= support[1] < cols
+            ):
+                continue
+            if walls[predecessor[0]][predecessor[1]]:
+                continue
+            if walls[support[0]][support[1]] or predecessor in distances:
+                continue
+            distances[predecessor] = distances[current] + 1
+            queue.append(predecessor)
+    return distances
+
+
+def analyze_classic_route_quality(
+    text: str, map_text: str = ""
+) -> dict[str, object]:
+    """Reconstruct per-box push histories and surface route-quality warnings."""
+    steps = list(AI_STEP_RE.finditer(text))
+    if not steps:
+        return {
+            "box_count": 0,
+            "boxes": [],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0,
+            "zero_approach_target_opportunities": 0,
+            "deferred_zero_approach_target_opportunities": 0,
+            "deferred_zero_approach_details": [],
+            "tracking_errors": ["replay has no SDBG_AI steps"],
+        }
+
+    frames: list[dict[str, object]] = []
+    for index, step in enumerate(steps):
+        chunk_end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
+        chunk = text[step.start():chunk_end]
+        boxes_section = _section(chunk, "boxes", "bombs")
+        targets_match = re.search(r"\stargets=(.*?)\sstatus=", chunk, re.S)
+        frames.append({
+            "step": int(step.group(1)),
+            "car_to": (int(step.group(8)), int(step.group(9))),
+            "boxes": [
+                {
+                    "label": match.group(1),
+                    "position": (int(match.group(2)), int(match.group(3))),
+                    "state": match.group(4),
+                }
+                for match in BOX_TOKEN_RE.finditer(boxes_section)
+            ],
+            "bombs": {
+                (int(match.group(1)), int(match.group(2)))
+                for match in BOMB_TOKEN_RE.finditer(
+                    _section(chunk, "bombs", "targets")
+                )
+            },
+            "targets": {
+                (int(match.group(2)), int(match.group(3)))
+                for match in TARGET_TOKEN_RE.finditer(
+                    targets_match.group(1) if targets_match else ""
+                )
+            },
+            "box_moves": [
+                {
+                    "label": match.group(1),
+                    "from": (int(match.group(2)), int(match.group(3))),
+                    "to": (int(match.group(4)), int(match.group(5))),
+                    "from_state": match.group(6),
+                    "to_state": match.group(7),
+                }
+                for match in BOX_PUSH_DELTA_RE.finditer(
+                    _section(chunk, "delta", "boxes")
+                )
+            ],
+        })
+
+    tracks: list[dict[str, object]] = []
+    by_position: dict[tuple[int, int], int] = {}
+    for box in frames[0]["boxes"]:
+        position = box["position"]
+        track_index = len(tracks)
+        by_position[position] = track_index
+        tracks.append({
+            "track": track_index,
+            "label": box["label"],
+            "start": position,
+            "final": position,
+            "final_state": box["state"],
+            "delivered_step": None,
+            "pushes": [],
+            "push_cells": [position],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": None,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0,
+        })
+
+    tracking_errors: list[str] = []
+    push_track_sequence: list[int] = []
+    for frame in frames[1:]:
+        for move in frame["box_moves"]:
+            start = move["from"]
+            end = move["to"]
+            track_index = by_position.pop(start, None)
+            if track_index is None:
+                tracking_errors.append(
+                    f"step {frame['step']}: no tracked box at {start}"
+                )
+                continue
+            if end in by_position:
+                tracking_errors.append(
+                    f"step {frame['step']}: two tracked boxes end at {end}"
+                )
+            track = tracks[track_index]
+            cells = _axis_cells(start, end)
+            if not cells:
+                tracking_errors.append(
+                    f"step {frame['step']}: non-axis or zero box move {start}->{end}"
+                )
+                continue
+            previous_pushes = track["pushes"]
+            dr = (end[0] > start[0]) - (end[0] < start[0])
+            dc = (end[1] > start[1]) - (end[1] < start[1])
+            if previous_pushes:
+                previous_direction = previous_pushes[-1]["direction"]
+                if previous_direction == (-dr, -dc):
+                    track["direct_reversals"] += 1
+            seen = set(track["push_cells"])
+            for cell in cells:
+                if cell in seen:
+                    track["revisited_cells"] += 1
+                seen.add(cell)
+                track["push_cells"].append(cell)
+            track["pushes"].append({
+                "step": frame["step"],
+                "from": start,
+                "to": end,
+                "direction": (dr, dc),
+                "distance": len(cells),
+                "delivered": move["to_state"] == "done",
+            })
+            track["final"] = end
+            track["final_state"] = move["to_state"]
+            if move["to_state"] == "done":
+                track["delivered_step"] = frame["step"]
+            else:
+                by_position[end] = track_index
+            push_track_sequence.append(track_index)
+
+    compact_sequence: list[int] = []
+    for track_index in push_track_sequence:
+        if not compact_sequence or compact_sequence[-1] != track_index:
+            compact_sequence.append(track_index)
+    run_counts = Counter(compact_sequence)
+
+    initial_targets = frames[0]["targets"]
+    walls = _parse_sdbg_wall_grid(map_text)
+    topology_changed = bool(re.search(r"\baction=EXPLODE\b", text))
+    for track in tracks:
+        track_index = track["track"]
+        track["interrupted_push_runs"] = max(0, run_counts[track_index] - 1)
+        final = track["final"]
+        cells = track["push_cells"]
+        if track["final_state"] == "done":
+            previous_distance = (
+                abs(cells[0][0] - final[0]) + abs(cells[0][1] - final[1])
+            )
+            for cell in cells[1:]:
+                distance = abs(cell[0] - final[0]) + abs(cell[1] - final[1])
+                if distance > previous_distance:
+                    track["nonmonotone_push_cells"] += 1
+                previous_distance = distance
+            track["intermediate_target_crossings"] = sum(
+                cell in initial_targets and cell != final for cell in cells[1:]
+            )
+            if walls and not topology_changed:
+                lower_bound = _static_reverse_push_distances(
+                    walls, final
+                ).get(track["start"])
+                track["static_push_lower_bound"] = lower_bound
+                if lower_bound is not None:
+                    track["static_push_excess_cells"] = max(
+                        0, len(cells) - 1 - lower_bound
+                    )
+
+    zero_approach_opportunities = 0
+    deferred_details: list[dict[str, object]] = []
+    for index, frame in enumerate(frames[:-1]):
+        car = frame["car_to"]
+        active_boxes = {
+            box["position"] for box in frame["boxes"] if box["state"] == "on"
+        }
+        occupied = {box["position"] for box in frame["boxes"]} | frame["bombs"]
+        for box in sorted(active_boxes):
+            dr = (box[0] > car[0]) - (box[0] < car[0])
+            dc = (box[1] > car[1]) - (box[1] < car[1])
+            if abs(box[0] - car[0]) + abs(box[1] - car[1]) != 1:
+                continue
+            destination = (box[0] + dr, box[1] + dc)
+            if destination not in frame["targets"] or destination in occupied:
+                continue
+            zero_approach_opportunities += 1
+            taken = any(
+                move["from"] == box and move["to"] == destination and
+                move["to_state"] == "done"
+                for move in frames[index + 1]["box_moves"]
+            )
+            if not taken:
+                deferred_details.append({
+                    "step": frame["step"],
+                    "car": car,
+                    "box": box,
+                    "target": destination,
+                })
+
+    totals = {
+        key: sum(int(track[key]) for track in tracks)
+        for key in (
+            "direct_reversals",
+            "revisited_cells",
+            "nonmonotone_push_cells",
+            "static_push_excess_cells",
+            "interrupted_push_runs",
+            "intermediate_target_crossings",
+        )
+    }
+    return {
+        "box_count": len(tracks),
+        "boxes": tracks,
+        **totals,
+        "zero_approach_target_opportunities": zero_approach_opportunities,
+        "deferred_zero_approach_target_opportunities": len(deferred_details),
+        "deferred_zero_approach_details": deferred_details,
+        "tracking_errors": tracking_errors,
+    }
 
 
 def analyze_replay_invariants(
@@ -878,6 +1180,7 @@ def main() -> int:
             ai_map_index = int(ai_header.group(1)) if ai_header else None
             map_dimensions = parse_map_dimensions(info_text)
             replay_invariants = analyze_replay_invariants(ai_text, map_dimensions)
+            route_quality = analyze_classic_route_quality(ai_text, load_text)
             abnormal_markers = find_abnormal_markers(raw + "\n" + ai_text)
             abnormal_markers.extend(replay_invariant_markers(replay_invariants))
             ai_active_boxes = count_active_boxes_in_final_frame(ai_lines)
@@ -927,6 +1230,8 @@ def main() -> int:
                 } if args.capture_ai else None,
                 "replay_invariant_violations": replay_invariants["violations"]
                 if args.capture_ai else None,
+                "classic_route_quality": route_quality
+                if args.capture_ai and args.mode == "Classic" else None,
             }
             summary["maps"].append(item)
             print(json.dumps(item, ensure_ascii=False), flush=True)

@@ -20,9 +20,11 @@ ClassicRouteHorizonRank rank(bool feasible,
                              int box_order,
                              int target_order,
                              int vehicle_turns = 0,
-                             int box_route_penalty = 0) {
+                             int box_route_penalty = 0,
+                             int incoherent_push_cells = 0) {
     ClassicRouteHorizonRank value = {};
     value.feasible = feasible;
+    value.incoherent_push_cells = incoherent_push_cells;
     value.exact_distance = exact_distance;
     value.suffix_estimate = suffix_estimate;
     value.vehicle_turns = vehicle_turns;
@@ -93,46 +95,104 @@ void test_box_route_step_penalty_is_geometry_driven() {
            "crossing a target coordinate is detected without fixture data");
 }
 
+void test_box_route_coherence_is_geometry_driven() {
+    expect(classic_box_route_step_is_coherent(
+               6, 8, 8, 8, 8, 10),
+           "a target-reducing push segment is coherent");
+    expect(classic_box_route_step_is_coherent(
+               8, 8, 8, 10, 8, 10),
+           "a monotone L route may turn before completing");
+    expect(!classic_box_route_step_is_coherent(
+               6, 8, 6, 4, 8, 8),
+           "a push segment that increases final-target distance is rejected");
+    expect(!classic_box_route_step_is_coherent(
+               8, 7, 8, 9, 8, 8),
+           "crossing the final target coordinate is rejected");
+}
+
+void test_static_push_distance_respects_box_support_geometry() {
+    const int rows = 7;
+    const int cols = 7;
+    const int infinity = 999999;
+    unsigned char walls[rows * cols] = {};
+    for (int r = 0; r < rows; ++r) {
+        walls[r * cols] = 1;
+        walls[r * cols + cols - 1] = 1;
+    }
+    for (int c = 0; c < cols; ++c) {
+        walls[c] = 1;
+        walls[(rows - 1) * cols + c] = 1;
+    }
+    walls[1 * cols + 2] = 1;
+
+    int distances[rows * cols];
+    int queue_cells[rows * cols];
+    expect(classic_build_static_push_distances(
+               walls, rows, cols, 4, 2, infinity,
+               distances, queue_cells, rows * cols),
+           "reverse push-distance construction succeeds on a bounded grid");
+    expect(distances[2 * cols + 2] == 4,
+           "a blocked support cell forces the box around a general detour");
+    expect(distances[3 * cols + 2] == 1,
+           "an unobstructed predecessor remains one push from the target");
+
+    expect(classic_relaxed_assignment_is_usable(5, 7, 7, 2),
+           "a complete relaxed assignment repairs an incomplete live graph");
+    expect(!classic_relaxed_assignment_is_usable(7, 7, 7, 2),
+           "a complete live assignment keeps the existing exact route costs");
+    expect(!classic_relaxed_assignment_is_usable(5, 7, 6, 2),
+           "an incomplete relaxed assignment cannot reserve targets");
+    expect(!classic_relaxed_assignment_is_usable(5, 7, 7, 0),
+           "the relaxed assignment must expose a currently executable edge");
+}
+
 void test_general_pairing_separates_box_work_from_vehicle_approach() {
-    const ClassicPairingRank fewer_turns = {8, 40, 2, 70, 90, 4, 2};
-    const ClassicPairingRank more_turns = {3, 18, 4, 30, 42, 1, 3};
+    const ClassicPairingRank fewer_turns = {0, 8, 40, 2, 70, 90, 4, 2};
+    const ClassicPairingRank more_turns = {0, 3, 18, 4, 30, 42, 1, 3};
     expect(classic_pairing_rank_better(fewer_turns, more_turns),
            "fewer turns must beat a shorter current-player approach");
 
-    const ClassicPairingRank equal_turns_near_car = {8, 20, 2, 95, 80, 5, 4};
+    const ClassicPairingRank equal_turns_near_car =
+        {0, 8, 20, 2, 95, 80, 5, 4};
     expect(classic_pairing_rank_better(equal_turns_near_car, fewer_turns),
            "vehicle distance orders candidates after turn count ties");
 
     const ClassicPairingRank equal_distance_lower_route_score =
-        {6, 20, 2, 75, 120, 6, 5};
+        {0, 6, 20, 2, 75, 120, 6, 5};
     expect(classic_pairing_rank_better(equal_distance_lower_route_score,
                                        equal_turns_near_car),
            "route score breaks ties after turns and real travel distance");
 
     const ClassicPairingRank equal_route_better_mixed =
-        {6, 20, 2, 75, 110, 7, 6};
+        {0, 6, 20, 2, 75, 110, 7, 6};
     expect(classic_pairing_rank_better(equal_route_better_mixed,
                                        equal_distance_lower_route_score),
            "mixed score applies after turns, distance, and route score tie");
 }
 
 void test_assigned_pair_sequence_uses_turns_before_vehicle_distance() {
-    const ClassicSequenceRank fewer_turns = {12, 24, 2, 40, 5, 4, 2};
-    const ClassicSequenceRank more_turns = {3, 8, 4, 30, 4, 1, 3};
+    const ClassicSequenceRank fewer_turns = {0, 12, 24, 2, 40, 5, 4, 2};
+    const ClassicSequenceRank more_turns = {0, 3, 8, 4, 30, 4, 1, 3};
     expect(classic_sequence_rank_better(fewer_turns, more_turns),
            "after assignment, task order minimizes turns before vehicle travel");
 
     const ClassicSequenceRank equal_travel_lower_route_score =
-        {14, 8, 2, 25, 7, 5, 4};
+        {0, 14, 8, 2, 25, 7, 5, 4};
     expect(classic_sequence_rank_better(equal_travel_lower_route_score,
                                         fewer_turns),
            "route score breaks equal-turn and distance sequence ties");
 
     const ClassicSequenceRank equal_route_better_mixed =
-        {16, 8, 2, 25, 6, 8, 5};
+        {0, 16, 8, 2, 25, 6, 8, 5};
     expect(classic_sequence_rank_better(equal_route_better_mixed,
                                         equal_travel_lower_route_score),
            "mixed score breaks ties after turns, distance, and route score");
+
+    const ClassicSequenceRank incoherent_fewer_turns =
+        {2, 1, 5, 0, 8, 1, 0, 0};
+    expect(classic_sequence_rank_better(more_turns,
+                                        incoherent_fewer_turns),
+           "a coherent assigned route wins before vehicle-turn ordering");
 }
 
 void test_infeasible_and_saturated_candidates() {
@@ -186,6 +246,16 @@ void test_route_quality_is_turns_then_distance_then_box_shape() {
                                              equal_turns_riskier_box_route,
                                              999999),
            "box-route penalties apply only after distance and turns tie");
+}
+
+void test_route_horizon_rejects_incoherent_box_work_before_shorter_travel() {
+    const ClassicRouteHorizonRank coherent =
+        rank(true, 16, 16, 8, 4, 4, 5, 20, 0);
+    const ClassicRouteHorizonRank shorter_incoherent =
+        rank(true, 10, 10, 1, 0, 0, 0, 0, 2);
+    expect(classic_route_horizon_rank_better(
+               coherent, shorter_incoherent, 999999),
+           "bounded root ranking rejects target-incoherent box work");
 }
 
 void test_completion_quality_uses_the_same_lexicographic_rule() {
@@ -249,11 +319,11 @@ void test_bounded_search_is_reserved_for_large_task_sets() {
            "a disabled exact-search budget also disables bounded search");
 }
 
-void test_bounded_search_widens_only_above_the_large_task_boundary() {
-    expect(classic_route_candidate_limit(8, 3) == 5,
-           "eight candidates widen by two above the large-task boundary");
-    expect(classic_route_candidate_limit(7, 3) == 4,
-           "seven candidates widen by one above the large-task boundary");
+void test_bounded_search_keeps_a_uniform_frontier_width() {
+    expect(classic_route_candidate_limit(8, 3) == 3,
+           "large candidate sets retain the uniform bounded width");
+    expect(classic_route_candidate_limit(7, 3) == 3,
+           "input size does not silently widen the bounded search");
     expect(classic_route_candidate_limit(6, 3) == 3,
            "the boundary itself retains the exact-search budget width");
     expect(classic_route_candidate_limit(2, 3) == 2,
@@ -338,6 +408,15 @@ void test_progress_prefix_must_change_the_next_task() {
            "staging may deliberately change the selected target");
 }
 
+void test_progress_prefix_only_recovers_when_no_completion_route_exists() {
+    expect(!classic_progress_prefix_search_needed(true, false),
+           "a completing route suppresses non-completing prefix search");
+    expect(!classic_progress_prefix_search_needed(false, true),
+           "only one recovery prefix is allowed before completion");
+    expect(classic_progress_prefix_search_needed(false, false),
+           "prefix recovery remains available when no completion route exists");
+}
+
 void test_blocker_chain_continues_only_with_fresh_replanning_inputs() {
     expect(classic_progress_prefix_can_continue_fresh_chain(
                true, false, 4, 2, 1),
@@ -368,6 +447,36 @@ void test_safe_prefix_keeps_target_progress_coherent() {
            "a different box starts an independent target-progress chain");
 }
 
+void test_route_push_excess_uses_wall_aware_lower_bound() {
+    expect(classic_route_push_excess(7, 7, 999999) == 0,
+           "a required wall detour is not incoherent");
+    expect(classic_route_push_excess(9, 7, 999999) == 2,
+           "only pushes beyond the static reverse-push bound are incoherent");
+    expect(classic_route_push_excess(5, 999999, 999999) == 0,
+           "an unavailable static bound stays conservative");
+}
+
+void test_relaxed_assignment_expands_only_on_route_evidence() {
+    expect(!classic_relaxed_assignment_edge_requires_expansion(true, 0),
+           "a fully materialized zero-excess assignment keeps the fast path");
+    expect(classic_relaxed_assignment_edge_requires_expansion(false, 0),
+           "an unmaterialized assigned edge requires the full frontier");
+    expect(classic_relaxed_assignment_edge_requires_expansion(true, 1),
+           "an assigned route with excess pushes requires re-pairing");
+}
+
+void test_assignment_cost_uses_mathematical_lexicographic_dominance() {
+    const int lower_excess = classic_lexicographic_assignment_cost(
+        0, 20, 8, 20, 999999);
+    const int higher_excess = classic_lexicographic_assignment_cost(
+        1, 0, 8, 20, 999999);
+    expect(lower_excess < higher_excess,
+           "one excess push dominates every assignment row's static distance");
+    expect(classic_lexicographic_assignment_cost(
+               999999, 0, 8, 20, 999999) == 999999,
+           "infinite primary costs stay unavailable");
+}
+
 void test_safe_prefix_target_switch_keeps_push_direction() {
     expect(classic_safe_prefix_target_switch_keeps_direction(
                2, 4, 2, 5, 1, 0, 1, 0),
@@ -378,6 +487,18 @@ void test_safe_prefix_target_switch_keeps_push_direction() {
     expect(classic_safe_prefix_target_switch_keeps_direction(
                2, 4, 3, 5, -1, 0, 0, -1),
            "a different box starts an independent staging direction");
+}
+
+void test_safe_prefix_does_not_stop_one_push_before_target() {
+    expect(classic_safe_prefix_stops_before_target(
+               7, 5, 7, 6, 7, 7),
+           "an aligned car-box-target boundary must continue the push");
+    expect(!classic_safe_prefix_stops_before_target(
+               7, 4, 7, 6, 7, 7),
+           "a non-adjacent player cannot immediately complete the box");
+    expect(!classic_safe_prefix_stops_before_target(
+               6, 6, 7, 6, 7, 7),
+           "a perpendicular target still requires a reposition");
 }
 
 void test_opportunistic_completion_requires_zero_approach_geometry() {
@@ -396,6 +517,113 @@ void test_opportunistic_completion_requires_zero_approach_geometry() {
     expect(!classic_opportunistic_completion_geometry(
                 2, 5, 3, 6, 3, 7, 3, 8, false, true),
            "an occupied target cannot be consumed opportunistically");
+}
+
+void test_bounded_frontier_keeps_zero_approach_alternatives() {
+    const int inf = 999999;
+    const int cost[] = {
+         4, 30, 40, 50,
+        30,  5,  2, 40,
+        40, 30,  6, 50,
+         3, 40, 50,  7
+    };
+    const int assignment[] = {0, 1, 2, 3};
+    const int box_order[] = {10, 11, 12, 13};
+    const int target_order[] = {20, 21, 22, 23};
+    bool zero_approach[16] = {};
+    zero_approach[0 * 4 + 0] = true;
+    zero_approach[1 * 4 + 2] = true;
+    zero_approach[3 * 4 + 0] = true;
+    ClassicBoundedCandidatePair candidates[8];
+
+    const int count = classic_collect_bounded_candidate_frontier(
+        cost, 4, 4, 4, inf, assignment,
+        box_order, target_order, zero_approach,
+        candidates, 8);
+
+    expect(count == 6,
+           "bounded frontier keeps assigned edges plus distinct zero-approach alternatives");
+    int priority_count = 0;
+    bool has_assigned[4] = {};
+    bool has_first_alternative = false;
+    bool has_second_alternative = false;
+    for (int i = 0; i < count; ++i) {
+        if (candidates[i].zero_approach) ++priority_count;
+        if (candidates[i].target == assignment[candidates[i].row]) {
+            has_assigned[candidates[i].row] = true;
+        }
+        has_first_alternative |=
+            candidates[i].row == 1 && candidates[i].target == 2;
+        has_second_alternative |=
+            candidates[i].row == 3 && candidates[i].target == 0;
+        if (i > 0 && !candidates[i - 1].zero_approach) {
+            expect(!candidates[i].zero_approach,
+                   "zero-approach alternatives precede ordinary bounded candidates");
+        }
+    }
+    expect(priority_count == 3,
+           "an assigned zero-approach edge is de-duplicated rather than inserted twice");
+    for (int i = 0; i < 4; ++i) {
+        expect(has_assigned[i],
+               "augmenting the frontier preserves every Hungarian-assigned task");
+    }
+    expect(has_first_alternative && has_second_alternative,
+           "all distinct zero-approach pairings reach full suffix evaluation");
+}
+
+void test_opportunistic_target_reservation_tracks_its_owner() {
+    expect(!classic_opportunistic_target_is_reserved_for_other_box(
+               4, 7, 7, 4, 9, 6),
+           "the staged box may complete its own reserved target before the blocker");
+    expect(classic_opportunistic_target_is_reserved_for_other_box(
+               5, 7, 7, 4, 9, 6),
+           "an unrelated box cannot steal the staged box target");
+    expect(!classic_opportunistic_target_is_reserved_for_other_box(
+               6, 9, 7, 4, 9, 6),
+           "the blocker may complete its own reserved target");
+    expect(classic_opportunistic_target_is_reserved_for_other_box(
+               4, 9, 7, 4, 9, 6),
+           "the staged box cannot steal the blocker target");
+    expect(!classic_opportunistic_target_is_reserved_for_other_box(
+               3, 5, 7, 4, 9, 6),
+           "an unrelated free target remains available to any box");
+}
+
+void test_opportunistic_completion_ranks_the_remaining_assignment() {
+    const ClassicOpportunisticCompletionRank expensive = {
+        true, 19, 1, 0
+    };
+    const ClassicOpportunisticCompletionRank cheap = {
+        true, 7, 4, 3
+    };
+    const ClassicOpportunisticCompletionRank stable = {
+        true, 7, 2, 1
+    };
+    const ClassicOpportunisticCompletionRank infeasible = {
+        false, 0, 0, 0
+    };
+
+    expect(classic_opportunistic_completion_rank_better(cheap, expensive),
+           "an immediate completion keeps the cheaper feasible remainder");
+    expect(classic_opportunistic_completion_rank_better(stable, cheap),
+           "equal remainders use stable box and target order");
+    expect(!classic_opportunistic_completion_rank_better(infeasible, stable),
+           "an infeasible remainder never wins an immediate completion");
+}
+
+void test_bomb_completion_prefix_compares_complete_vehicle_routes() {
+    expect(classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+               true, 113, true, 109, 999999),
+           "a completion prefix may interrupt a bomb route only when the complete car route is shorter");
+    expect(!classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+                true, 109, true, 109, 999999),
+           "equal complete car routes preserve the existing bomb plan");
+    expect(!classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+                false, 999999, true, 80, 999999),
+           "a missing baseline completion proof cannot justify changing the bomb plan");
+    expect(!classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+                true, 120, false, 0, 999999),
+           "a partial candidate route cannot win a complete-route comparison");
 }
 
 void test_deferred_safe_prefix_append_keeps_decision_boundaries() {
@@ -740,26 +968,38 @@ void test_stall_round_limit_is_uniform_and_bounded() {
 int main() {
     test_total_vehicle_distance_beats_shorter_first_action();
     test_box_route_step_penalty_is_geometry_driven();
+    test_box_route_coherence_is_geometry_driven();
+    test_static_push_distance_respects_box_support_geometry();
     test_general_pairing_separates_box_work_from_vehicle_approach();
     test_assigned_pair_sequence_uses_turns_before_vehicle_distance();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
     test_route_quality_is_turns_then_distance_then_box_shape();
+    test_route_horizon_rejects_incoherent_box_work_before_shorter_travel();
     test_completion_quality_uses_the_same_lexicographic_rule();
     test_vehicle_direction_index_covers_axis_and_diagonal_segments();
     test_remaining_turn_lower_bound_uses_required_push_axes();
     test_existing_exact_budget_bounds_general_horizon();
     test_bounded_search_is_reserved_for_large_task_sets();
-    test_bounded_search_widens_only_above_the_large_task_boundary();
+    test_bounded_search_keeps_a_uniform_frontier_width();
     test_progress_prefix_requires_strict_complete_route_saving();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
     test_progress_prefix_ranking_is_turns_then_distance_and_stable();
     test_progress_prefix_can_recover_infeasible_baseline();
     test_progress_prefix_must_change_the_next_task();
+    test_progress_prefix_only_recovers_when_no_completion_route_exists();
     test_blocker_chain_continues_only_with_fresh_replanning_inputs();
     test_safe_prefix_keeps_target_progress_coherent();
+    test_route_push_excess_uses_wall_aware_lower_bound();
+    test_relaxed_assignment_expands_only_on_route_evidence();
+    test_assignment_cost_uses_mathematical_lexicographic_dominance();
     test_safe_prefix_target_switch_keeps_push_direction();
+    test_safe_prefix_does_not_stop_one_push_before_target();
     test_opportunistic_completion_requires_zero_approach_geometry();
+    test_bounded_frontier_keeps_zero_approach_alternatives();
+    test_opportunistic_target_reservation_tracks_its_owner();
+    test_opportunistic_completion_ranks_the_remaining_assignment();
+    test_bomb_completion_prefix_compares_complete_vehicle_routes();
     test_deferred_safe_prefix_append_keeps_decision_boundaries();
     test_blocker_staging_geometry_uses_general_relative_invariants();
     test_blocker_displacement_uses_marginal_route_tradeoff();

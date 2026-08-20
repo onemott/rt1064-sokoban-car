@@ -1,0 +1,2288 @@
+{
+  "port": "COM12",
+  "baud": 115200,
+  "ai_canonical_format": "delimited-v3",
+  "reference_v3": {
+    "schema": "fast_solve-reference-v3",
+    "map_count": 14,
+    "map_digests": {
+      "0": "0768FB05C7441BE8A70B4EEB7D8EB79F78457824B22D11680178D36C89904844",
+      "31": "DA824B86EC3B526E4C1D236F6470032E199CB76666BF33CA79B0ED8A06282B11",
+      "32": "1B583F55922DACD32C9CEBEDA7767C7E3883A241E794264E2AA5A9B8308444F6",
+      "33": "1EDC47B2B7B752C523EDB2944754EA7807A25F34608B1653D9E77B04D82B13F0",
+      "34": "176AAC8EAD7CDAF4A904C10670EE178FDED0987FE6C11F02DAA588431D37B92E",
+      "35": "2AC2EE5787E463FAA61745DB9351EF8688A61172BC70969BDC3B5EF95C1A30C9",
+      "36": "A959A85B57B4C39FDA0DAD64706D24BA313C6394151A73573697D47318BB33A7",
+      "37": "D3F7D2912832770F5E8D5E4F7D1F667BAB75C9700B8D529F2FF46A6B97054520",
+      "38": "5A60E9530B30CFF3940871508D8CADBF211CABA632ED2FDFB40E735DD1C804FE",
+      "39": "CFE19E867717114C3028C545D39B00B6D3003577D5C47582CE75B583011A6B42",
+      "40": "EE9E117099426F3F08A91049ECB2FEC8015B644AC0162E9FB174E2A21055AA7E",
+      "41": "08588FEB7D4C6AB1CE6F054233B4DEA9B2F98596691E3FB096AD28E8781F10E9",
+      "43": "5CBAF01F5F13166952DF960F96ACDF3023FDF51F5497843E70DB237B3A14EEE6",
+      "44": "D5201D420A52844F9F2F5742FE76875AD60386162D955159BE23591199C27D67"
+    },
+    "map_registry_sha256": "8F4BE5C7C8FCAD76246CFCD04217F46E9DF4735EE48AF8D780B3768E705756A2",
+    "mode": "Classic",
+    "blast_radius": 1,
+    "solver_commit": "f32cfc0",
+    "solver_tree": "dirty",
+    "config_sha256": "99D0CFB47FAD01D9F3F7376929DFF64158079BA31C0C9E8CDDA9D487C6D988AA",
+    "axf_sha256": "559F03D87E1146AF1A9F16008D098A3E5252AC81275886873E819D115D8525D5"
+  },
+  "started_at": "2026-08-20T03:17:42+0800",
+  "maps": [
+    {
+      "index": 25,
+      "map_digest": null,
+      "mode": "Classic",
+      "blast_radius": 1,
+      "mode_ok": true,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 25,
+      "ai_sha256": "33F938081F2E3C8216C3EDE1CDA55613AFC4D88428CE6F306368BDD46CA10BD4",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 6.262,
+      "elapsed_ms": 636,
+      "frames": 55,
+      "moves": 54,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 110,
+      "vehicle_direction_changes": 52,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 54,
+        "pushed_object_change_frames": 16,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 0,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 0,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0,
+        "semantic_pair_count": null,
+        "semantic_observation_upper_bound": null,
+        "semantic_verification_transitions": 0,
+        "multi_semantic_verification_frames": 0,
+        "invalid_semantic_verifications": 0,
+        "split_same_direction_push_runs": 0
+      },
+      "replay_invariant_violations": [],
+      "classic_route_quality": {
+        "box_count": 8,
+        "boxes": [
+          {
+            "track": 0,
+            "label": "$",
+            "start": [
+              2,
+              8
+            ],
+            "final": [
+              3,
+              11
+            ],
+            "final_state": "done",
+            "delivered_step": 13,
+            "pushes": [
+              {
+                "step": 10,
+                "from": [
+                  2,
+                  8
+                ],
+                "to": [
+                  3,
+                  8
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 13,
+                "from": [
+                  3,
+                  8
+                ],
+                "to": [
+                  3,
+                  11
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                8
+              ],
+              [
+                3,
+                8
+              ],
+              [
+                3,
+                9
+              ],
+              [
+                3,
+                10
+              ],
+              [
+                3,
+                11
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 4,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 1,
+            "label": "$",
+            "start": [
+              4,
+              5
+            ],
+            "final": [
+              3,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 6,
+            "pushes": [
+              {
+                "step": 3,
+                "from": [
+                  4,
+                  5
+                ],
+                "to": [
+                  3,
+                  5
+                ],
+                "direction": [
+                  -1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 6,
+                "from": [
+                  3,
+                  5
+                ],
+                "to": [
+                  3,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 5,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                4,
+                5
+              ],
+              [
+                3,
+                5
+              ],
+              [
+                3,
+                6
+              ],
+              [
+                3,
+                7
+              ],
+              [
+                3,
+                8
+              ],
+              [
+                3,
+                9
+              ],
+              [
+                3,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 6,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 2,
+            "label": "$",
+            "start": [
+              4,
+              6
+            ],
+            "final": [
+              10,
+              11
+            ],
+            "final_state": "done",
+            "delivered_step": 54,
+            "pushes": [
+              {
+                "step": 51,
+                "from": [
+                  4,
+                  6
+                ],
+                "to": [
+                  4,
+                  11
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 5,
+                "delivered": false
+              },
+              {
+                "step": 54,
+                "from": [
+                  4,
+                  11
+                ],
+                "to": [
+                  10,
+                  11
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 6,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                4,
+                6
+              ],
+              [
+                4,
+                7
+              ],
+              [
+                4,
+                8
+              ],
+              [
+                4,
+                9
+              ],
+              [
+                4,
+                10
+              ],
+              [
+                4,
+                11
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                6,
+                11
+              ],
+              [
+                7,
+                11
+              ],
+              [
+                8,
+                11
+              ],
+              [
+                9,
+                11
+              ],
+              [
+                10,
+                11
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 11,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 2
+          },
+          {
+            "track": 3,
+            "label": "$",
+            "start": [
+              4,
+              10
+            ],
+            "final": [
+              8,
+              11
+            ],
+            "final_state": "done",
+            "delivered_step": 19,
+            "pushes": [
+              {
+                "step": 16,
+                "from": [
+                  4,
+                  10
+                ],
+                "to": [
+                  4,
+                  11
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 19,
+                "from": [
+                  4,
+                  11
+                ],
+                "to": [
+                  8,
+                  11
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 4,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                4,
+                10
+              ],
+              [
+                4,
+                11
+              ],
+              [
+                5,
+                11
+              ],
+              [
+                6,
+                11
+              ],
+              [
+                7,
+                11
+              ],
+              [
+                8,
+                11
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 5,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 4,
+            "label": "$",
+            "start": [
+              5,
+              11
+            ],
+            "final": [
+              6,
+              11
+            ],
+            "final_state": "done",
+            "delivered_step": 7,
+            "pushes": [
+              {
+                "step": 7,
+                "from": [
+                  5,
+                  11
+                ],
+                "to": [
+                  6,
+                  11
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                5,
+                11
+              ],
+              [
+                6,
+                11
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 1,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 5,
+            "label": "$",
+            "start": [
+              7,
+              5
+            ],
+            "final": [
+              10,
+              9
+            ],
+            "final_state": "done",
+            "delivered_step": 46,
+            "pushes": [
+              {
+                "step": 43,
+                "from": [
+                  7,
+                  5
+                ],
+                "to": [
+                  7,
+                  9
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": false
+              },
+              {
+                "step": 46,
+                "from": [
+                  7,
+                  9
+                ],
+                "to": [
+                  10,
+                  9
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                5
+              ],
+              [
+                7,
+                6
+              ],
+              [
+                7,
+                7
+              ],
+              [
+                7,
+                8
+              ],
+              [
+                7,
+                9
+              ],
+              [
+                8,
+                9
+              ],
+              [
+                9,
+                9
+              ],
+              [
+                10,
+                9
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 7,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 6,
+            "label": "$",
+            "start": [
+              7,
+              6
+            ],
+            "final": [
+              6,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 38,
+            "pushes": [
+              {
+                "step": 27,
+                "from": [
+                  7,
+                  6
+                ],
+                "to": [
+                  5,
+                  6
+                ],
+                "direction": [
+                  -1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 32,
+                "from": [
+                  5,
+                  6
+                ],
+                "to": [
+                  5,
+                  8
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 35,
+                "from": [
+                  5,
+                  8
+                ],
+                "to": [
+                  6,
+                  8
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 38,
+                "from": [
+                  6,
+                  8
+                ],
+                "to": [
+                  6,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                6
+              ],
+              [
+                6,
+                6
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                7
+              ],
+              [
+                5,
+                8
+              ],
+              [
+                6,
+                8
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                6,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 1,
+            "static_push_lower_bound": 5,
+            "static_push_excess_cells": 2,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 7,
+            "label": "$",
+            "start": [
+              8,
+              13
+            ],
+            "final": [
+              8,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 22,
+            "pushes": [
+              {
+                "step": 22,
+                "from": [
+                  8,
+                  13
+                ],
+                "to": [
+                  8,
+                  10
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                8,
+                13
+              ],
+              [
+                8,
+                12
+              ],
+              [
+                8,
+                11
+              ],
+              [
+                8,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          }
+        ],
+        "direct_reversals": 0,
+        "revisited_cells": 0,
+        "nonmonotone_push_cells": 1,
+        "static_push_excess_cells": 2,
+        "interrupted_push_runs": 0,
+        "intermediate_target_crossings": 5,
+        "zero_approach_target_opportunities": 0,
+        "deferred_zero_approach_target_opportunities": 0,
+        "deferred_zero_approach_details": [],
+        "tracking_errors": []
+      }
+    },
+    {
+      "index": 2,
+      "map_digest": null,
+      "mode": "Classic",
+      "blast_radius": 1,
+      "mode_ok": true,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 2,
+      "ai_sha256": "ADCB41D850A00DDA7B1D4273FF4DC285E17D00E4CC5E932F31913F3A0B831C9A",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 6.336,
+      "elapsed_ms": 1000,
+      "frames": 45,
+      "moves": 44,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 128,
+      "vehicle_direction_changes": 42,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 44,
+        "pushed_object_change_frames": 16,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 0,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 0,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0,
+        "semantic_pair_count": null,
+        "semantic_observation_upper_bound": null,
+        "semantic_verification_transitions": 0,
+        "multi_semantic_verification_frames": 0,
+        "invalid_semantic_verifications": 0,
+        "split_same_direction_push_runs": 1
+      },
+      "replay_invariant_violations": [],
+      "classic_route_quality": {
+        "box_count": 9,
+        "boxes": [
+          {
+            "track": 0,
+            "label": "$",
+            "start": [
+              2,
+              4
+            ],
+            "final": [
+              4,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 26,
+            "pushes": [
+              {
+                "step": 23,
+                "from": [
+                  2,
+                  4
+                ],
+                "to": [
+                  2,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 6,
+                "delivered": false
+              },
+              {
+                "step": 26,
+                "from": [
+                  2,
+                  10
+                ],
+                "to": [
+                  4,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                4
+              ],
+              [
+                2,
+                5
+              ],
+              [
+                2,
+                6
+              ],
+              [
+                2,
+                7
+              ],
+              [
+                2,
+                8
+              ],
+              [
+                2,
+                9
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ],
+              [
+                4,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 8,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 1,
+            "label": "$",
+            "start": [
+              2,
+              8
+            ],
+            "final": [
+              3,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 13,
+            "pushes": [
+              {
+                "step": 10,
+                "from": [
+                  2,
+                  8
+                ],
+                "to": [
+                  2,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 13,
+                "from": [
+                  2,
+                  10
+                ],
+                "to": [
+                  3,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                8
+              ],
+              [
+                2,
+                9
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                3,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 2,
+            "label": "$",
+            "start": [
+              3,
+              4
+            ],
+            "final": [
+              3,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 5,
+            "pushes": [
+              {
+                "step": 5,
+                "from": [
+                  3,
+                  4
+                ],
+                "to": [
+                  3,
+                  7
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                3,
+                4
+              ],
+              [
+                3,
+                5
+              ],
+              [
+                3,
+                6
+              ],
+              [
+                3,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 3,
+            "label": "$",
+            "start": [
+              4,
+              4
+            ],
+            "final": [
+              8,
+              10
+            ],
+            "final_state": "done",
+            "delivered_step": 44,
+            "pushes": [
+              {
+                "step": 41,
+                "from": [
+                  4,
+                  4
+                ],
+                "to": [
+                  8,
+                  4
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 4,
+                "delivered": false
+              },
+              {
+                "step": 44,
+                "from": [
+                  8,
+                  4
+                ],
+                "to": [
+                  8,
+                  10
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 6,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                4,
+                4
+              ],
+              [
+                5,
+                4
+              ],
+              [
+                6,
+                4
+              ],
+              [
+                7,
+                4
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                8,
+                7
+              ],
+              [
+                8,
+                8
+              ],
+              [
+                8,
+                9
+              ],
+              [
+                8,
+                10
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 10,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 4
+          },
+          {
+            "track": 4,
+            "label": "$",
+            "start": [
+              5,
+              10
+            ],
+            "final": [
+              8,
+              9
+            ],
+            "final_state": "done",
+            "delivered_step": 20,
+            "pushes": [
+              {
+                "step": 14,
+                "from": [
+                  5,
+                  10
+                ],
+                "to": [
+                  6,
+                  10
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 17,
+                "from": [
+                  6,
+                  10
+                ],
+                "to": [
+                  6,
+                  9
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 20,
+                "from": [
+                  6,
+                  9
+                ],
+                "to": [
+                  8,
+                  9
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                5,
+                10
+              ],
+              [
+                6,
+                10
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                7,
+                9
+              ],
+              [
+                8,
+                9
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 4,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 5,
+            "label": "$",
+            "start": [
+              6,
+              4
+            ],
+            "final": [
+              8,
+              8
+            ],
+            "final_state": "done",
+            "delivered_step": 38,
+            "pushes": [
+              {
+                "step": 35,
+                "from": [
+                  6,
+                  4
+                ],
+                "to": [
+                  8,
+                  4
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 38,
+                "from": [
+                  8,
+                  4
+                ],
+                "to": [
+                  8,
+                  8
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                6,
+                4
+              ],
+              [
+                7,
+                4
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                8,
+                7
+              ],
+              [
+                8,
+                8
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 6,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 2
+          },
+          {
+            "track": 6,
+            "label": "$",
+            "start": [
+              6,
+              8
+            ],
+            "final": [
+              8,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 31,
+            "pushes": [
+              {
+                "step": 27,
+                "from": [
+                  6,
+                  8
+                ],
+                "to": [
+                  6,
+                  7
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 31,
+                "from": [
+                  6,
+                  7
+                ],
+                "to": [
+                  8,
+                  7
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                6,
+                8
+              ],
+              [
+                6,
+                7
+              ],
+              [
+                7,
+                7
+              ],
+              [
+                8,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 7,
+            "label": "$",
+            "start": [
+              7,
+              4
+            ],
+            "final": [
+              7,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 2,
+            "pushes": [
+              {
+                "step": 2,
+                "from": [
+                  7,
+                  4
+                ],
+                "to": [
+                  7,
+                  7
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                4
+              ],
+              [
+                7,
+                5
+              ],
+              [
+                7,
+                6
+              ],
+              [
+                7,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 8,
+            "label": "$",
+            "start": [
+              8,
+              2
+            ],
+            "final": [
+              8,
+              6
+            ],
+            "final_state": "done",
+            "delivered_step": 8,
+            "pushes": [
+              {
+                "step": 8,
+                "from": [
+                  8,
+                  2
+                ],
+                "to": [
+                  8,
+                  6
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                8,
+                2
+              ],
+              [
+                8,
+                3
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 4,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          }
+        ],
+        "direct_reversals": 0,
+        "revisited_cells": 0,
+        "nonmonotone_push_cells": 0,
+        "static_push_excess_cells": 0,
+        "interrupted_push_runs": 0,
+        "intermediate_target_crossings": 8,
+        "zero_approach_target_opportunities": 1,
+        "deferred_zero_approach_target_opportunities": 0,
+        "deferred_zero_approach_details": [],
+        "tracking_errors": []
+      }
+    },
+    {
+      "index": 3,
+      "map_digest": null,
+      "mode": "Classic",
+      "blast_radius": 1,
+      "mode_ok": true,
+      "load_ok": true,
+      "solve_ended": true,
+      "info_ok": true,
+      "ai_ok": true,
+      "ai_canonical_ok": true,
+      "ai_map_index": 3,
+      "ai_sha256": "EA930924F7EEBD018196FEE15073653AB9D0610124F2A93054731BDD84B4592E",
+      "solved": "YES",
+      "active_boxes_final": 0,
+      "wall_seconds": 6.566,
+      "elapsed_ms": 921,
+      "frames": 52,
+      "moves": 51,
+      "abnormal_markers": [],
+      "car_box_overlap_count": 0,
+      "vehicle_grid_distance": 132,
+      "vehicle_direction_changes": 50,
+      "vehicle_grid_distance_source": "solver_plan_v2",
+      "map_dimensions": {
+        "rows": 12,
+        "cols": 16
+      },
+      "replay_invariant_metrics": {
+        "frames_checked": 51,
+        "pushed_object_change_frames": 15,
+        "multi_object_change_frames": 0,
+        "max_pushed_objects_changed": 1,
+        "explode_frames": 0,
+        "invalid_explode_frames": 0,
+        "wall_delta_frames": 0,
+        "invalid_wall_delta_frames": 0,
+        "discontinuous_vehicle_frames": 0,
+        "semantic_pair_count": null,
+        "semantic_observation_upper_bound": null,
+        "semantic_verification_transitions": 0,
+        "multi_semantic_verification_frames": 0,
+        "invalid_semantic_verifications": 0,
+        "split_same_direction_push_runs": 0
+      },
+      "replay_invariant_violations": [],
+      "classic_route_quality": {
+        "box_count": 9,
+        "boxes": [
+          {
+            "track": 0,
+            "label": "$",
+            "start": [
+              2,
+              9
+            ],
+            "final": [
+              7,
+              14
+            ],
+            "final_state": "done",
+            "delivered_step": 51,
+            "pushes": [
+              {
+                "step": 40,
+                "from": [
+                  2,
+                  9
+                ],
+                "to": [
+                  2,
+                  13
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 4,
+                "delivered": false
+              },
+              {
+                "step": 43,
+                "from": [
+                  2,
+                  13
+                ],
+                "to": [
+                  8,
+                  13
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 6,
+                "delivered": false
+              },
+              {
+                "step": 48,
+                "from": [
+                  8,
+                  13
+                ],
+                "to": [
+                  8,
+                  14
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 1,
+                "delivered": false
+              },
+              {
+                "step": 51,
+                "from": [
+                  8,
+                  14
+                ],
+                "to": [
+                  7,
+                  14
+                ],
+                "direction": [
+                  -1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                2,
+                9
+              ],
+              [
+                2,
+                10
+              ],
+              [
+                2,
+                11
+              ],
+              [
+                2,
+                12
+              ],
+              [
+                2,
+                13
+              ],
+              [
+                3,
+                13
+              ],
+              [
+                4,
+                13
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                6,
+                13
+              ],
+              [
+                7,
+                13
+              ],
+              [
+                8,
+                13
+              ],
+              [
+                8,
+                14
+              ],
+              [
+                7,
+                14
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 1,
+            "static_push_lower_bound": 12,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 1
+          },
+          {
+            "track": 1,
+            "label": "$",
+            "start": [
+              3,
+              5
+            ],
+            "final": [
+              5,
+              6
+            ],
+            "final_state": "done",
+            "delivered_step": 38,
+            "pushes": [
+              {
+                "step": 33,
+                "from": [
+                  3,
+                  5
+                ],
+                "to": [
+                  5,
+                  5
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": false
+              },
+              {
+                "step": 38,
+                "from": [
+                  5,
+                  5
+                ],
+                "to": [
+                  5,
+                  6
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                3,
+                5
+              ],
+              [
+                4,
+                5
+              ],
+              [
+                5,
+                5
+              ],
+              [
+                5,
+                6
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 2,
+            "label": "$",
+            "start": [
+              3,
+              13
+            ],
+            "final": [
+              8,
+              14
+            ],
+            "final_state": "done",
+            "delivered_step": 29,
+            "pushes": [
+              {
+                "step": 24,
+                "from": [
+                  3,
+                  13
+                ],
+                "to": [
+                  8,
+                  13
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 5,
+                "delivered": false
+              },
+              {
+                "step": 29,
+                "from": [
+                  8,
+                  13
+                ],
+                "to": [
+                  8,
+                  14
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                3,
+                13
+              ],
+              [
+                4,
+                13
+              ],
+              [
+                5,
+                13
+              ],
+              [
+                6,
+                13
+              ],
+              [
+                7,
+                13
+              ],
+              [
+                8,
+                13
+              ],
+              [
+                8,
+                14
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 6,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 3,
+            "label": "$",
+            "start": [
+              6,
+              8
+            ],
+            "final": [
+              6,
+              14
+            ],
+            "final_state": "done",
+            "delivered_step": 5,
+            "pushes": [
+              {
+                "step": 5,
+                "from": [
+                  6,
+                  8
+                ],
+                "to": [
+                  6,
+                  14
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 6,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                6,
+                8
+              ],
+              [
+                6,
+                9
+              ],
+              [
+                6,
+                10
+              ],
+              [
+                6,
+                11
+              ],
+              [
+                6,
+                12
+              ],
+              [
+                6,
+                13
+              ],
+              [
+                6,
+                14
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 6,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 4,
+            "label": "$",
+            "start": [
+              7,
+              7
+            ],
+            "final": [
+              9,
+              7
+            ],
+            "final_state": "done",
+            "delivered_step": 3,
+            "pushes": [
+              {
+                "step": 3,
+                "from": [
+                  7,
+                  7
+                ],
+                "to": [
+                  9,
+                  7
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                7
+              ],
+              [
+                8,
+                7
+              ],
+              [
+                9,
+                7
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 2,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 5,
+            "label": "$",
+            "start": [
+              7,
+              8
+            ],
+            "final": [
+              9,
+              8
+            ],
+            "final_state": "done",
+            "delivered_step": 10,
+            "pushes": [
+              {
+                "step": 10,
+                "from": [
+                  7,
+                  8
+                ],
+                "to": [
+                  9,
+                  8
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                7,
+                8
+              ],
+              [
+                8,
+                8
+              ],
+              [
+                9,
+                8
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 2,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 6,
+            "label": "$",
+            "start": [
+              8,
+              3
+            ],
+            "final": [
+              9,
+              6
+            ],
+            "final_state": "done",
+            "delivered_step": 19,
+            "pushes": [
+              {
+                "step": 16,
+                "from": [
+                  8,
+                  3
+                ],
+                "to": [
+                  8,
+                  6
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 3,
+                "delivered": false
+              },
+              {
+                "step": 19,
+                "from": [
+                  8,
+                  6
+                ],
+                "to": [
+                  9,
+                  6
+                ],
+                "direction": [
+                  1,
+                  0
+                ],
+                "distance": 1,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                8,
+                3
+              ],
+              [
+                8,
+                4
+              ],
+              [
+                8,
+                5
+              ],
+              [
+                8,
+                6
+              ],
+              [
+                9,
+                6
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 4,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 7,
+            "label": "$",
+            "start": [
+              9,
+              3
+            ],
+            "final": [
+              9,
+              5
+            ],
+            "final_state": "done",
+            "delivered_step": 13,
+            "pushes": [
+              {
+                "step": 13,
+                "from": [
+                  9,
+                  3
+                ],
+                "to": [
+                  9,
+                  5
+                ],
+                "direction": [
+                  0,
+                  1
+                ],
+                "distance": 2,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                9,
+                3
+              ],
+              [
+                9,
+                4
+              ],
+              [
+                9,
+                5
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 2,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          },
+          {
+            "track": 8,
+            "label": "$",
+            "start": [
+              9,
+              12
+            ],
+            "final": [
+              9,
+              9
+            ],
+            "final_state": "done",
+            "delivered_step": 7,
+            "pushes": [
+              {
+                "step": 7,
+                "from": [
+                  9,
+                  12
+                ],
+                "to": [
+                  9,
+                  9
+                ],
+                "direction": [
+                  0,
+                  -1
+                ],
+                "distance": 3,
+                "delivered": true
+              }
+            ],
+            "push_cells": [
+              [
+                9,
+                12
+              ],
+              [
+                9,
+                11
+              ],
+              [
+                9,
+                10
+              ],
+              [
+                9,
+                9
+              ]
+            ],
+            "direct_reversals": 0,
+            "revisited_cells": 0,
+            "nonmonotone_push_cells": 0,
+            "static_push_lower_bound": 3,
+            "static_push_excess_cells": 0,
+            "interrupted_push_runs": 0,
+            "intermediate_target_crossings": 0
+          }
+        ],
+        "direct_reversals": 0,
+        "revisited_cells": 0,
+        "nonmonotone_push_cells": 1,
+        "static_push_excess_cells": 0,
+        "interrupted_push_runs": 0,
+        "intermediate_target_crossings": 1,
+        "zero_approach_target_opportunities": 3,
+        "deferred_zero_approach_target_opportunities": 0,
+        "deferred_zero_approach_details": [],
+        "tracking_errors": []
+      }
+    }
+  ],
+  "preflight_ok": true,
+  "finished_at": "2026-08-20T03:18:06+0800"
+}

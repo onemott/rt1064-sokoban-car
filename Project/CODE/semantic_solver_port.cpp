@@ -7784,7 +7784,6 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 push_dirs[lo] = push_dirs[hi];
                 push_dirs[hi] = tmp;
             }
-
             BoxRouteCost best_cost = {
                 push_count,
                 leaf.g,
@@ -7866,6 +7865,7 @@ SemanticSolver::SubtaskResult SemanticSolver::solve_subtask_by_pos(point start_p
                 }
                 if (rewritten_ok) {
                     best_cost = executable_box_route_cost(rewritten.path);
+                    best_path = static_cast<SubtaskResult&&>(rewritten);
                 }
             }
 
@@ -11524,6 +11524,43 @@ int SemanticSolver::score_classic_box_route_penalty(const SubtaskResult& res,
         if (push_dir_index >= 0) last_push_dir = push_dir_index;
     }
     return penalty;
+}
+
+int SemanticSolver::score_classic_box_route_incoherent_cells(
+    const SubtaskResult& res,
+    point box_start,
+    point target_pos) const {
+    if (!res.success) return CLASSIC_INF_COST;
+
+    const int cell_count = rows * cols;
+    if (cell_count <= 0 ||
+        cell_count > SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS ||
+        box_start.x < 0 || box_start.x >= rows ||
+        box_start.y < 0 || box_start.y >= cols) {
+        return 0;
+    }
+
+    unsigned char walls[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    int distances[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    int queue_cells[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            walls[r * cols + c] = is_wall(r, c) ? 1u : 0u;
+        }
+    }
+    if (!classic_build_static_push_distances(
+            walls, rows, cols,
+            target_pos.x, target_pos.y,
+            CLASSIC_INF_COST,
+            distances, queue_cells,
+            SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS)) {
+        return 0;
+    }
+
+    return classic_route_push_excess(
+        score_classic_pairing_work(res),
+        distances[box_start.x * cols + box_start.y],
+        CLASSIC_INF_COST);
 }
 
 int SemanticSolver::score_classic_box_route(const SubtaskResult& res,
@@ -16300,6 +16337,16 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
     int best_score = route.route_score;
     int best_cost = route.route_cost;
     const SubtaskResult& best_res = route.result;
+    if (game_mode == GAME_MODE_CLASSIC) {
+        const ResidualGainResult completion_prefix =
+            classic_try_bomb_route_completion_prefix(route);
+        if (completion_prefix == ResidualGainResult::EXECUTION_FAILED) {
+            return false;
+        }
+        if (completion_prefix == ResidualGainResult::ACTION_TAKEN) {
+            return true;
+        }
+    }
     if (debug_stats && route.used_direct_route) {
         SDBG_LOG("[BOMBEXEC] direct-route bomb=%d from=(%d,%d) wall0=(%d,%d) cost=%d\n",
                  best_bomb,
@@ -24812,12 +24859,14 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
 
     ClassicJointCost infeasible = {};
     infeasible.feasible = false;
+    infeasible.incoherent_push_cells = CLASSIC_INF_COST;
     infeasible.distance = CLASSIC_INF_COST;
     infeasible.vehicle_turns = CLASSIC_INF_COST;
     infeasible.box_route_penalty = CLASSIC_INF_COST;
     infeasible.mixed_score = CLASSIC_INF_COST;
     infeasible.first_box_index = -1;
     infeasible.first_target_index = -1;
+    infeasible.first_incoherent_push_cells = CLASSIC_INF_COST;
     infeasible.first_distance = CLASSIC_INF_COST;
     infeasible.first_vehicle_turns = CLASSIC_INF_COST;
     infeasible.first_box_route_penalty = CLASSIC_INF_COST;
@@ -24864,6 +24913,9 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
             if (consumed_target < 0) continue;
 
             int immediate_distance = score_vehicle_grid_distance(res.path);
+            int immediate_incoherent_push_cells =
+                score_classic_box_route_incoherent_cells(
+                    res, box_pos, target_pos);
             int immediate_vehicle_turns = score_vehicle_turns(res.path);
             int immediate_box_route_penalty =
                 score_classic_box_route_penalty(res, box_pos, target_pos);
@@ -24899,6 +24951,10 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
 #endif
 
             if (!state_applied || !tail.feasible) continue;
+            int total_incoherent_push_cells = classic_route_saturating_add(
+                immediate_incoherent_push_cells,
+                tail.incoherent_push_cells,
+                CLASSIC_INF_COST);
             int total_distance = classic_route_saturating_add(
                 immediate_distance, tail.distance, CLASSIC_INF_COST);
             int total_vehicle_turns = classic_route_saturating_add(
@@ -24909,7 +24965,9 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
                 CLASSIC_INF_COST);
             int total_mixed_score = classic_route_saturating_add(
                 immediate_mixed_score, tail.mixed_score, CLASSIC_INF_COST);
-            const ClassicCompletionRank candidate_rank = {
+            const ClassicSequenceRank candidate_rank = {
+                total_incoherent_push_cells,
+                0,
                 total_distance,
                 total_vehicle_turns,
                 total_box_route_penalty,
@@ -24917,7 +24975,9 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
                 bi,
                 ti
             };
-            const ClassicCompletionRank best_rank = {
+            const ClassicSequenceRank best_rank = {
+                best.incoherent_push_cells,
+                0,
                 best.distance,
                 best.vehicle_turns,
                 best.box_route_penalty,
@@ -24926,14 +24986,17 @@ SemanticSolver::ClassicJointCost SemanticSolver::classic_evaluate_joint_sequence
                 best.first_target_index
             };
             if (!best.feasible ||
-                classic_completion_rank_better(candidate_rank, best_rank)) {
+                classic_sequence_rank_better(candidate_rank, best_rank)) {
                 best.feasible = true;
+                best.incoherent_push_cells = total_incoherent_push_cells;
                 best.distance = total_distance;
                 best.vehicle_turns = total_vehicle_turns;
                 best.box_route_penalty = total_box_route_penalty;
                 best.mixed_score = total_mixed_score;
                 best.first_box_index = bi;
                 best.first_target_index = ti;
+                best.first_incoherent_push_cells =
+                    immediate_incoherent_push_cells;
                 best.first_distance = immediate_distance;
                 best.first_vehicle_turns = immediate_vehicle_turns;
                 best.first_box_route_penalty = immediate_box_route_penalty;
@@ -25014,7 +25077,19 @@ SemanticSolver::classic_evaluate_bounded_sequence(
     int root_nt,
     const int* root_cost,
     int root_n,
-    const int* root_assignment) {
+    const int* root_assignment,
+    SimpleVector<ClassicBoundedMemoEntry>* memo) {
+    if (memo == RT_NULL) {
+        SimpleVector<ClassicBoundedMemoEntry> local_memo;
+        return classic_evaluate_bounded_sequence(
+            remaining_depth,
+            root_box_indices, root_nb,
+            root_target_indices, root_nt,
+            root_cost, root_n,
+            root_assignment,
+            &local_memo);
+    }
+
     // Search executable Hungarian-assigned task orders for a fixed horizon.
     // Simulation scopes roll every candidate back before the next branch.
     int current_box_indices[MAX_BOXES];
@@ -25041,14 +25116,35 @@ SemanticSolver::classic_evaluate_bounded_sequence(
         }
     }
 
+    uint16_t active_box_mask = 0;
+    uint16_t free_target_mask = 0;
+    for (int b = 0; b < nb; ++b) {
+        active_box_mask |= (uint16_t)(1u << box_indices[b]);
+    }
+    for (int t = 0; t < nt; ++t) {
+        free_target_mask |= (uint16_t)(1u << target_indices[t]);
+    }
+
+    for (int i = 0; i < memo->size; ++i) {
+        const ClassicBoundedMemoEntry& entry = (*memo)[i];
+        if (entry.active_box_mask == active_box_mask &&
+            entry.free_target_mask == free_target_mask &&
+            entry.player_pos == player &&
+            entry.remaining_depth == (uint8_t)remaining_depth) {
+            return entry.cost;
+        }
+    }
+
     ClassicJointCost result = {};
     result.feasible = false;
+    result.incoherent_push_cells = CLASSIC_INF_COST;
     result.distance = CLASSIC_INF_COST;
     result.vehicle_turns = CLASSIC_INF_COST;
     result.box_route_penalty = CLASSIC_INF_COST;
     result.mixed_score = CLASSIC_INF_COST;
     result.first_box_index = -1;
     result.first_target_index = -1;
+    result.first_incoherent_push_cells = CLASSIC_INF_COST;
     result.first_distance = CLASSIC_INF_COST;
     result.first_vehicle_turns = CLASSIC_INF_COST;
     result.first_box_route_penalty = CLASSIC_INF_COST;
@@ -25056,25 +25152,69 @@ SemanticSolver::classic_evaluate_bounded_sequence(
 
     if (nb == 0) {
         result.feasible = true;
+        result.incoherent_push_cells = 0;
         result.distance = 0;
         result.vehicle_turns = 0;
         result.box_route_penalty = 0;
         result.mixed_score = 0;
+        ClassicBoundedMemoEntry entry = {
+            active_box_mask, free_target_mask, player,
+            (uint8_t)remaining_depth, result
+        };
+        memo->push_back(entry);
         return result;
     }
     if (nt < nb) return result;
 
     if (remaining_depth <= 0) {
         int suffix_estimate = CLASSIC_INF_COST;
-        if (classic_assignment_has_finite_solution(box_indices, nb,
-                                                   target_indices, nt,
-                                                   &suffix_estimate)) {
+        bool suffix_available = false;
+        if (bomb_count == 0) {
+            const int n = nb > nt ? nb : nt;
+            int relaxed_cost[MAX_BOXES * MAX_TARGETS];
+            for (int i = 0; i < n * n; ++i) {
+                relaxed_cost[i] = CLASSIC_INF_COST;
+            }
+            classic_build_relaxed_push_cost_matrix(
+                box_indices, nb, target_indices, nt, n, relaxed_cost);
+            if (classic_route_matching_cardinality(
+                    relaxed_cost, nb, nt, n, CLASSIC_INF_COST) == nb) {
+                int relaxed_assignment[MAX_BOXES];
+                for (int i = 0; i < n; ++i) relaxed_assignment[i] = -1;
+                classic_hungarian(relaxed_cost, n, relaxed_assignment);
+                suffix_estimate = 0;
+                suffix_available = true;
+                for (int b = 0; b < nb; ++b) {
+                    const int t = relaxed_assignment[b];
+                    if (t < 0 || t >= nt ||
+                        relaxed_cost[b * n + t] >= CLASSIC_INF_COST) {
+                        suffix_available = false;
+                        suffix_estimate = CLASSIC_INF_COST;
+                        break;
+                    }
+                    suffix_estimate = classic_route_saturating_add(
+                        suffix_estimate,
+                        relaxed_cost[b * n + t],
+                        CLASSIC_INF_COST);
+                }
+            }
+        } else {
+            suffix_available = classic_assignment_has_finite_solution(
+                box_indices, nb, target_indices, nt, &suffix_estimate);
+        }
+        if (suffix_available) {
             result.feasible = true;
+            result.incoherent_push_cells = 0;
             result.distance = suffix_estimate;
             result.vehicle_turns = 0;
             result.box_route_penalty = 0;
             result.mixed_score = 0;
         }
+        ClassicBoundedMemoEntry entry = {
+            active_box_mask, free_target_mask, player,
+            (uint8_t)remaining_depth, result
+        };
+        memo->push_back(entry);
         return result;
     }
 
@@ -25100,38 +25240,46 @@ SemanticSolver::classic_evaluate_bounded_sequence(
         classic_hungarian(computed_cost, n, computed_assignment);
     }
 
-    int candidate_rows[MAX_BOXES];
-    int candidate_count = 0;
+    bool zero_approach_edges[MAX_BOXES * MAX_TARGETS] = {};
     for (int b = 0; b < nb; ++b) {
-        const int t = assignment[b];
-        if (t < 0 || t >= nt || cost[b * n + t] >= CLASSIC_INF_COST) {
+        const int bi = box_indices[b];
+        const point box_pos = boxes[bi].pos;
+        const point direction = normalize_axis_step(player, box_pos);
+        if (point_manhattan_len(direction) != 1) continue;
+        const point destination((int8_t)(box_pos.x + direction.x),
+                                (int8_t)(box_pos.y + direction.y));
+        if (destination.x <= 0 || destination.x >= rows - 1 ||
+            destination.y <= 0 || destination.y >= cols - 1 ||
+            is_wall(destination.x, destination.y) ||
+            is_occupied(destination)) {
             continue;
         }
-        int pos = candidate_count;
-        while (pos > 0) {
-            const int previous_b = candidate_rows[pos - 1];
-            const int previous_t = assignment[previous_b];
-            if (!route_distance_better(
-                    cost[b * n + t], 0,
-                    box_indices[b], target_indices[t],
-                    cost[previous_b * n + previous_t], 0,
-                    box_indices[previous_b], target_indices[previous_t])) {
-                break;
-            }
-            candidate_rows[pos] = candidate_rows[pos - 1];
-            --pos;
+        for (int t = 0; t < nt; ++t) {
+            if (targets[target_indices[t]].pos != destination) continue;
+            zero_approach_edges[b * n + t] =
+                classic_opportunistic_completion_geometry(
+                    -1, bi,
+                    player.x, player.y,
+                    box_pos.x, box_pos.y,
+                    destination.x, destination.y,
+                    true, true);
         }
-        candidate_rows[pos] = b;
-        ++candidate_count;
     }
+
+    ClassicBoundedCandidatePair candidate_pairs[MAX_BOXES * 2];
+    const int candidate_count = classic_collect_bounded_candidate_frontier(
+        cost, nb, nt, n, CLASSIC_INF_COST, assignment,
+        box_indices, target_indices, zero_approach_edges,
+        candidate_pairs,
+        (int)(sizeof(candidate_pairs) / sizeof(candidate_pairs[0])));
 
     const int candidate_limit = classic_route_candidate_limit(
         candidate_count, CLASSIC_JOINT_EXACT_MAX_ACTIVE);
     ClassicRouteHorizonRank best_rank = {};
     best_rank.feasible = false;
     for (int ci = 0; ci < candidate_limit; ++ci) {
-        const int b = candidate_rows[ci];
-        const int t = assignment[b];
+        const int b = candidate_pairs[ci].row;
+        const int t = candidate_pairs[ci].target;
 
         const int bi = box_indices[b];
         const int ti = target_indices[t];
@@ -25158,6 +25306,9 @@ SemanticSolver::classic_evaluate_bounded_sequence(
         if (consumed_target < 0) continue;
 
         const int immediate_distance = score_vehicle_grid_distance(route.path);
+        const int immediate_incoherent_push_cells =
+            score_classic_box_route_incoherent_cells(
+                route, boxes[bi].pos, target_pos);
         const int immediate_vehicle_turns = score_vehicle_turns(route.path);
         const int immediate_box_route_penalty =
             score_classic_box_route_penalty(
@@ -25185,7 +25336,11 @@ SemanticSolver::classic_evaluate_bounded_sequence(
 #ifdef CLASSIC_BFS_CACHE
                 planning_cache_invalidate_simulation_view();
 #endif
-                tail = classic_evaluate_bounded_sequence(remaining_depth - 1);
+                tail = classic_evaluate_bounded_sequence(
+                    remaining_depth - 1,
+                    RT_NULL, 0, RT_NULL, 0,
+                    RT_NULL, 0, RT_NULL,
+                    memo);
             }
         }
 #ifdef CLASSIC_BFS_CACHE
@@ -25195,6 +25350,11 @@ SemanticSolver::classic_evaluate_bounded_sequence(
 
         ClassicRouteHorizonRank candidate_rank = {};
         candidate_rank.feasible = true;
+        candidate_rank.incoherent_push_cells =
+            classic_route_saturating_add(
+                immediate_incoherent_push_cells,
+                tail.incoherent_push_cells,
+                CLASSIC_INF_COST);
         candidate_rank.exact_distance = immediate_distance;
         candidate_rank.suffix_estimate = tail.distance;
         candidate_rank.vehicle_turns = classic_route_saturating_add(
@@ -25214,6 +25374,7 @@ SemanticSolver::classic_evaluate_bounded_sequence(
 
         best_rank = candidate_rank;
         result.feasible = true;
+        result.incoherent_push_cells = candidate_rank.incoherent_push_cells;
         result.distance = classic_route_horizon_total(
             candidate_rank, CLASSIC_INF_COST);
         result.vehicle_turns = candidate_rank.vehicle_turns;
@@ -25221,11 +25382,18 @@ SemanticSolver::classic_evaluate_bounded_sequence(
         result.mixed_score = candidate_rank.mixed_score;
         result.first_box_index = bi;
         result.first_target_index = ti;
+        result.first_incoherent_push_cells =
+            immediate_incoherent_push_cells;
         result.first_distance = immediate_distance;
         result.first_vehicle_turns = immediate_vehicle_turns;
         result.first_box_route_penalty = immediate_box_route_penalty;
         result.first_mixed_score = immediate_mixed_score;
     }
+    ClassicBoundedMemoEntry entry = {
+        active_box_mask, free_target_mask, player,
+        (uint8_t)remaining_depth, result
+    };
+    memo->push_back(entry);
     return result;
 }
 
@@ -25297,7 +25465,8 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
     const SubtaskResult& first_result,
     SimpleVector<Action>* execution_path,
     SimpleVector<point>* task_boundary_points,
-    int* batched_box_count) {
+    int* batched_box_count,
+    bool record_stats) {
     if (!execution_path || !task_boundary_points || !batched_box_count ||
         game_mode != GAME_MODE_CLASSIC ||
         first_box_idx < 0 || first_box_idx >= box_count ||
@@ -25487,33 +25656,89 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
             // a target from a better complete assignment.
             const int n = nb > nt ? nb : nt;
             int pairing_cost[MAX_BOXES * MAX_TARGETS];
+            int pairing_assignment_cost[MAX_BOXES * MAX_TARGETS];
             int pairing_box_work[MAX_BOXES * MAX_TARGETS];
             int pairing_vehicle_distance[MAX_BOXES * MAX_TARGETS];
             int pairing_vehicle_turns[MAX_BOXES * MAX_TARGETS];
             int pairing_mixed_score[MAX_BOXES * MAX_TARGETS];
+            int pairing_incoherent_push_cells[MAX_BOXES * MAX_TARGETS];
+            bool pairing_attempted[MAX_BOXES * MAX_TARGETS];
             for (int i = 0; i < n * n; ++i) {
                 pairing_cost[i] = CLASSIC_INF_COST;
+                pairing_assignment_cost[i] = CLASSIC_INF_COST;
                 pairing_box_work[i] = CLASSIC_INF_COST;
                 pairing_vehicle_distance[i] = CLASSIC_INF_COST;
                 pairing_vehicle_turns[i] = CLASSIC_INF_COST;
                 pairing_mixed_score[i] = CLASSIC_INF_COST;
+                pairing_incoherent_push_cells[i] = 0;
+                pairing_attempted[i] = false;
             }
             ClassicPairingRank legacy_best = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST
             };
             int legacy_box_slot = -1;
             int legacy_target_slot = -1;
 
+            int relaxed_cost[MAX_BOXES * MAX_TARGETS];
+            for (int i = 0; i < n * n; ++i) {
+                relaxed_cost[i] = CLASSIC_INF_COST;
+            }
+            classic_build_relaxed_push_cost_matrix(
+                box_indices, nb, target_indices, nt, n, relaxed_cost);
+            int relaxed_assignment[MAX_BOXES];
+            for (int i = 0; i < n; ++i) relaxed_assignment[i] = -1;
+            classic_hungarian(relaxed_cost, n, relaxed_assignment);
+            const bool relaxed_assignment_complete =
+                classic_route_matching_cardinality(
+                    relaxed_cost, nb, nt, n, CLASSIC_INF_COST) == nb;
+
+            int max_relaxed_push_distance = 0;
             for (int b = 0; b < nb; ++b) {
                 for (int t = 0; t < nt; ++t) {
+                    const int static_distance = relaxed_cost[b * n + t];
+                    if (static_distance < CLASSIC_INF_COST &&
+                        static_distance > max_relaxed_push_distance) {
+                        max_relaxed_push_distance = static_distance;
+                    }
+                }
+            }
+
+            const int materialization_passes =
+                relaxed_assignment_complete ? 2 : 1;
+            bool used_relaxed_frontier = false;
+            bool relaxed_frontier_requires_expansion =
+                !relaxed_assignment_complete;
+            int relaxed_frontier_materialized = 0;
+            for (int pass = 0; pass < materialization_passes; ++pass) {
+                const bool relaxed_frontier =
+                    relaxed_assignment_complete && pass == 0;
+                if (!relaxed_frontier &&
+                    !relaxed_frontier_requires_expansion) {
+                    break;
+                }
+                for (int b = 0; b < nb; ++b) {
+                for (int t = 0; t < nt; ++t) {
+                    if (relaxed_frontier && relaxed_assignment[b] != t) {
+                        continue;
+                    }
+                    const int pair_index = b * n + t;
+                    if (!relaxed_frontier && pairing_attempted[pair_index]) {
+                        continue;
+                    }
                     const int candidate_box_idx = box_indices[b];
                     const int candidate_target_idx = target_indices[t];
                     if (!classic_decision_pair_allowed(candidate_box_idx,
                                                        candidate_target_idx)) {
+                        if (relaxed_frontier &&
+                            classic_relaxed_assignment_edge_requires_expansion(
+                                false, 0)) {
+                            relaxed_frontier_requires_expansion = true;
+                        }
                         continue;
                     }
+                    pairing_attempted[pair_index] = true;
 
                     SubtaskResult candidate = {
                         false, 0, -1, point(), SimpleVector<Action>(0), point()
@@ -25527,6 +25752,11 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                                             &candidate,
                                             &candidate_decision,
                                             &candidate_completed_target)) {
+                        if (relaxed_frontier &&
+                            classic_relaxed_assignment_edge_requires_expansion(
+                                false, 0)) {
+                            relaxed_frontier_requires_expansion = true;
+                        }
                         continue;
                     }
                     const int box_work =
@@ -25539,12 +25769,34 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         boxes[candidate_box_idx].pos,
                         targets[candidate_target_idx].pos);
                     const int mixed_score = score_subtask_result(candidate);
-                    pairing_cost[b * n + t] = route_score;
-                    pairing_box_work[b * n + t] = box_work;
-                    pairing_vehicle_distance[b * n + t] = vehicle_distance;
-                    pairing_vehicle_turns[b * n + t] = vehicle_turns;
-                    pairing_mixed_score[b * n + t] = mixed_score;
+                    const int incoherent_push_cells =
+                        classic_route_push_excess(
+                            box_work,
+                            relaxed_cost[pair_index],
+                            CLASSIC_INF_COST);
+                    pairing_cost[pair_index] = route_score;
+                    pairing_assignment_cost[pair_index] =
+                        classic_lexicographic_assignment_cost(
+                            incoherent_push_cells,
+                            relaxed_cost[pair_index],
+                            nb,
+                            max_relaxed_push_distance,
+                            CLASSIC_INF_COST);
+                    pairing_box_work[pair_index] = box_work;
+                    pairing_vehicle_distance[pair_index] = vehicle_distance;
+                    pairing_vehicle_turns[pair_index] = vehicle_turns;
+                    pairing_mixed_score[pair_index] = mixed_score;
+                    pairing_incoherent_push_cells[pair_index] =
+                        incoherent_push_cells;
+                    if (relaxed_frontier) {
+                        ++relaxed_frontier_materialized;
+                        if (classic_relaxed_assignment_edge_requires_expansion(
+                                true, incoherent_push_cells)) {
+                            relaxed_frontier_requires_expansion = true;
+                        }
+                    }
                     const ClassicPairingRank legacy_candidate = {
+                        incoherent_push_cells,
                         box_work,
                         vehicle_distance,
                         vehicle_turns,
@@ -25561,11 +25813,29 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         legacy_target_slot = t;
                     }
                 }
+                }
+                if (relaxed_frontier) {
+                    if (relaxed_frontier_materialized != nb) {
+                        relaxed_frontier_requires_expansion = true;
+                    }
+                    if (!relaxed_frontier_requires_expansion) {
+                        used_relaxed_frontier = true;
+                        break;
+                    }
+                }
             }
 
             int pairing_assignment[MAX_BOXES];
             for (int i = 0; i < n; ++i) pairing_assignment[i] = -1;
-            classic_hungarian(pairing_cost, n, pairing_assignment);
+            if (used_relaxed_frontier) {
+                for (int i = 0; i < n; ++i) {
+                    pairing_assignment[i] = relaxed_assignment[i];
+                }
+            } else {
+                classic_hungarian(pairing_assignment_cost,
+                                  n,
+                                  pairing_assignment);
+            }
 
             auto assignment_quality = [&](const int* costs,
                                           const int* assignment,
@@ -25592,19 +25862,19 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                 if (pairing_assignment[legacy_box_slot] ==
                     legacy_target_slot) {
                     prefer_legacy_candidate = true;
-                } else {
+                } else if (!used_relaxed_frontier) {
                     // Keep the stable legacy first edge only when forcing it
                     // preserves both maximum cardinality and optimal cost.
                     int optimal_finite = 0;
                     int optimal_total = 0;
-                    assignment_quality(pairing_cost,
+                    assignment_quality(pairing_assignment_cost,
                                        pairing_assignment,
                                        &optimal_finite,
                                        &optimal_total);
 
                     int forced_pairing_cost[MAX_BOXES * MAX_TARGETS];
                     for (int i = 0; i < n * n; ++i) {
-                        forced_pairing_cost[i] = pairing_cost[i];
+                        forced_pairing_cost[i] = pairing_assignment_cost[i];
                     }
                     for (int t = 0; t < nt; ++t) {
                         if (t != legacy_target_slot) {
@@ -25642,10 +25912,14 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                 }
             }
 
+            prefer_legacy_candidate =
+                legacy_box_slot >= 0 && legacy_target_slot >= 0 &&
+                pairing_assignment[legacy_box_slot] == legacy_target_slot;
+
             ClassicSequenceRank best_sequence = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST
             };
             int sequence_box_slot = -1;
             int sequence_target_slot = -1;
@@ -25655,6 +25929,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                 }
                 const int t = pairing_assignment[b];
                 if (t < 0 || t >= nt ||
+                    pairing_assignment_cost[b * n + t] >= CLASSIC_INF_COST ||
                     pairing_cost[b * n + t] >= CLASSIC_INF_COST) {
                     continue;
                 }
@@ -25662,6 +25937,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                 const int candidate_box_idx = box_indices[b];
                 const int candidate_target_idx = target_indices[t];
                 const ClassicSequenceRank candidate_sequence = {
+                    pairing_incoherent_push_cells[b * n + t],
                     pairing_box_work[b * n + t],
                     pairing_vehicle_distance[b * n + t],
                     pairing_vehicle_turns[b * n + t],
@@ -25696,7 +25972,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
             ClassicPairingRank best_pairing = {
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
                 CLASSIC_INF_COST, CLASSIC_INF_COST, CLASSIC_INF_COST,
-                CLASSIC_INF_COST
+                CLASSIC_INF_COST, CLASSIC_INF_COST
             };
             for (int b = 0; b < nb; ++b) {
                 for (int t = 0; t < nt; ++t) {
@@ -25730,8 +26006,16 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
                         boxes[candidate_box_idx].pos,
                         targets[candidate_target_idx].pos);
                     int candidate_mixed_score = score_subtask_result(candidate);
+                    const int candidate_box_work =
+                        score_classic_pairing_work(candidate);
+                    const int candidate_incoherent_push_cells =
+                        score_classic_box_route_incoherent_cells(
+                            candidate,
+                            boxes[candidate_box_idx].pos,
+                            targets[candidate_target_idx].pos);
                     const ClassicPairingRank candidate_pairing = {
-                        score_classic_pairing_work(candidate),
+                        candidate_incoherent_push_cells,
+                        candidate_box_work,
                         candidate_vehicle_distance,
                         candidate_vehicle_turns,
                         candidate_distance,
@@ -25798,7 +26082,7 @@ bool SemanticSolver::classic_extend_straight_execution_plan(
 #ifdef CLASSIC_BFS_CACHE
     planning_cache_invalidate_simulation_view();
 #endif
-    if (stats.task_count > 1) {
+    if (record_stats && stats.task_count > 1) {
         ++task_span_batch_count;
         if (stats.task_count > task_span_max_chain) {
             task_span_max_chain = stats.task_count;
@@ -25858,6 +26142,61 @@ SolverCostResult SemanticSolver::classic_compute_raw_cost(int box_idx,
         true, false, CLASSIC_INF_COST);
 }
 
+void SemanticSolver::classic_build_relaxed_push_cost_matrix(
+    const int* box_indices,
+    int nb,
+    const int* target_indices,
+    int nt,
+    int stride,
+    int* cost) const {
+    if (!box_indices || !target_indices || !cost || nb <= 0 || nt <= 0 ||
+        stride < nb || stride < nt) {
+        return;
+    }
+
+    const int cell_count = rows * cols;
+    if (cell_count <= 0 ||
+        cell_count > SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS) {
+        return;
+    }
+
+    unsigned char walls[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    int distances[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    int queue_cells[SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS];
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            walls[r * cols + c] = is_wall(r, c) ? 1u : 0u;
+        }
+    }
+
+    for (int t = 0; t < nt; ++t) {
+        const int target_idx = target_indices[t];
+        if (target_idx < 0 || target_idx >= target_count) continue;
+        const point target_pos = targets[target_idx].pos;
+        if (!classic_build_static_push_distances(
+                walls, rows, cols,
+                target_pos.x, target_pos.y,
+                CLASSIC_INF_COST,
+                distances, queue_cells,
+                SOLVER_REPLAY_MAX_ROWS * SOLVER_REPLAY_MAX_COLS)) {
+            continue;
+        }
+        for (int b = 0; b < nb; ++b) {
+            const int box_idx = box_indices[b];
+            if (box_idx < 0 || box_idx >= box_count ||
+                !classic_decision_pair_allowed(box_idx, target_idx)) {
+                continue;
+            }
+            const point box_pos = boxes[box_idx].pos;
+            if (box_pos.x < 0 || box_pos.x >= rows ||
+                box_pos.y < 0 || box_pos.y >= cols) {
+                continue;
+            }
+            cost[b * stride + t] = distances[box_pos.x * cols + box_pos.y];
+        }
+    }
+}
+
 void SemanticSolver::classic_build_cost_matrix(int* cost, int* box_indices, int nb, int* target_indices, int nt) {
     // cost is nb x nt matrix, row-major: cost[b * nt + t]
     for (int b = 0; b < nb; ++b) {
@@ -25883,9 +26222,21 @@ bool SemanticSolver::classic_assignment_has_finite_solution(const int* box_indic
     int cost[MAX_BOXES * MAX_TARGETS];
     for (int i = 0; i < n * n; ++i) cost[i] = CLASSIC_INF_COST;
     bool any_resource_exhausted = false;
+    int relaxed_push_cost[MAX_BOXES * MAX_TARGETS];
+    for (int i = 0; i < n * n; ++i) {
+        relaxed_push_cost[i] = CLASSIC_INF_COST;
+    }
+    if (bomb_count == 0) {
+        classic_build_relaxed_push_cost_matrix(
+            box_indices, nb, target_indices, nt, n, relaxed_push_cost);
+    }
 
     for (int b = 0; b < nb; ++b) {
         for (int t = 0; t < nt; ++t) {
+            if (bomb_count == 0 &&
+                relaxed_push_cost[b * n + t] >= CLASSIC_INF_COST) {
+                continue;
+            }
             const SolverCostResult pair =
                 classic_compute_raw_cost(box_indices[b], target_indices[t]);
             cost[b * n + t] = pair.cost;
@@ -25993,6 +26344,664 @@ bool SemanticSolver::classic_assignment_has_finite_solution_with_delta(
 
     if (total_cost) *total_cost = sum;
     return true;
+}
+
+bool SemanticSolver::classic_predict_full_completion_vehicle_distance(
+    int* vehicle_distance) {
+    if (vehicle_distance) *vehicle_distance = CLASSIC_INF_COST;
+    int initial_active = 0;
+    for (int b = 0; b < box_count; ++b) {
+        if (boxes[b].active) ++initial_active;
+    }
+    if (initial_active == 0) {
+        if (vehicle_distance) *vehicle_distance = 0;
+        return true;
+    }
+
+    int total_distance = 0;
+    bool complete = false;
+    {
+        PlanningSimulationCacheViewGuard cache_guard;
+        SolverPlanningStateTransaction::Scope simulation(
+            planning_state_transaction, PlanningMutationMode::Simulation);
+        PlanningStateMutator<SolverPlanningStateTransaction> mutate(
+            planning_state_transaction, simulation);
+        if (!simulation.valid()) return false;
+
+        for (int round = 0; round < initial_active; ++round) {
+            int box_indices[MAX_BOXES];
+            int target_indices[MAX_TARGETS];
+            int nb = 0;
+            int nt = 0;
+            for (int b = 0; b < box_count; ++b) {
+                if (boxes[b].active) box_indices[nb++] = b;
+            }
+            for (int t = 0; t < target_count; ++t) {
+                if (!classic_target_occupied[t]) target_indices[nt++] = t;
+            }
+            if (nb == 0) {
+                complete = true;
+                break;
+            }
+            if (nt < nb) break;
+
+            const int n = nb > nt ? nb : nt;
+            int cost[MAX_BOXES * MAX_TARGETS];
+            int relaxed_push_cost[MAX_BOXES * MAX_TARGETS];
+            for (int i = 0; i < n * n; ++i) {
+                cost[i] = CLASSIC_INF_COST;
+                relaxed_push_cost[i] = CLASSIC_INF_COST;
+            }
+            if (bomb_count == 0) {
+                classic_build_relaxed_push_cost_matrix(
+                    box_indices, nb, target_indices, nt,
+                    n, relaxed_push_cost);
+            }
+            bool resource_exhausted = false;
+            for (int b = 0; b < nb; ++b) {
+                for (int t = 0; t < nt; ++t) {
+                    if (bomb_count == 0 &&
+                        relaxed_push_cost[b * n + t] >= CLASSIC_INF_COST) {
+                        continue;
+                    }
+                    const SolverCostResult pair = classic_compute_raw_cost(
+                        box_indices[b], target_indices[t]);
+                    if (pair.termination ==
+                            SolverSearchTermination::RESOURCE_EXHAUSTED) {
+                        resource_exhausted = true;
+                    }
+                    cost[b * n + t] = pair.cost;
+                }
+            }
+            if (resource_exhausted) break;
+
+            int assignment[MAX_BOXES];
+            for (int i = 0; i < n; ++i) assignment[i] = -1;
+            classic_hungarian(cost, n, assignment);
+
+            ClassicJointSearchResult choice = {};
+            bool choice_found = false;
+            if (nb <= CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+                choice_found = classic_select_joint_route(
+                    box_indices, nb, target_indices, nt, &choice);
+            } else if (classic_route_horizon_enabled(
+                           nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE)) {
+                choice_found = classic_select_bounded_route(
+                    box_indices, nb, target_indices, nt,
+                    cost, n, assignment, &choice);
+            }
+            if (!choice_found || choice.box_slot < 0 ||
+                choice.box_slot >= nb || choice.target_slot < 0 ||
+                choice.target_slot >= nt) {
+                break;
+            }
+
+            const int first_box = box_indices[choice.box_slot];
+            const int first_target = target_indices[choice.target_slot];
+            const bool saved_direct_l_rewrite =
+                s_enable_subtask_direct_l_rewrite;
+            s_enable_subtask_direct_l_rewrite = true;
+            SubtaskResult first_route =
+                solve_subtask_by_pos_with_inactive_retry(
+                    boxes[first_box].pos, targets[first_target].pos);
+            s_enable_subtask_direct_l_rewrite = saved_direct_l_rewrite;
+            if (!first_route.success || first_route.path.empty()) break;
+            apply_box_target_entry_policy(
+                &first_route, targets[first_target].pos);
+            if (!first_route.success) break;
+
+            SimpleVector<Action> execution_path = first_route.path;
+            SimpleVector<point> task_boundary_points;
+            int batched_box_count = 1;
+            if (nb > 1) {
+                classic_extend_straight_execution_plan(
+                    first_box,
+                    first_route,
+                    &execution_path,
+                    &task_boundary_points,
+                    &batched_box_count,
+                    false);
+            }
+            if (execution_path.failed() || task_boundary_points.failed()) break;
+
+            const int route_distance =
+                score_vehicle_grid_distance(execution_path);
+            total_distance = classic_route_saturating_add(
+                total_distance, route_distance, CLASSIC_INF_COST);
+            if (total_distance >= CLASSIC_INF_COST) break;
+
+            point predicted_player = player;
+            int completed_in_path = 0;
+            bool path_applied = true;
+            for (int ai = 0; ai < execution_path.size; ++ai) {
+                const Action& action = execution_path[ai];
+                if (action.type == ActionType::EXPLODE) {
+                    path_applied = false;
+                    break;
+                }
+                if (action.type == ActionType::MOVE) {
+                    predicted_player = action_player_target(action);
+                    continue;
+                }
+                if (action.type != ActionType::PUSH) continue;
+
+                const point direction = normalize_axis_step(
+                    action.player_to, action.pos);
+                if (point_manhattan_len(direction) != 1) {
+                    path_applied = false;
+                    break;
+                }
+                const point old_box_pos(
+                    (int8_t)(predicted_player.x + direction.x),
+                    (int8_t)(predicted_player.y + direction.y));
+                int pushed_box = -1;
+                for (int b = 0; b < box_count; ++b) {
+                    if (boxes[b].active && boxes[b].pos == old_box_pos) {
+                        pushed_box = b;
+                        break;
+                    }
+                }
+                if (pushed_box < 0 ||
+                    !mutate.set_box_position_components(
+                        boxes, box_count, pushed_box, action.pos)) {
+                    path_applied = false;
+                    break;
+                }
+                predicted_player = action.player_to;
+                const int completed_target =
+                    classic_find_free_target_at(action.pos);
+                if (completed_target >= 0) {
+                    if (!mutate.set_box_active(
+                            boxes, box_count, pushed_box, false) ||
+                        !planning_state_transaction.assign(
+                            simulation,
+                            &classic_target_occupied[completed_target],
+                            true)) {
+                        path_applied = false;
+                        break;
+                    }
+                    ++completed_in_path;
+                }
+            }
+            if (!path_applied || completed_in_path <= 0 ||
+                completed_in_path != batched_box_count ||
+                !mutate.set_player_position_components(
+                    &player, predicted_player)) {
+                break;
+            }
+            cache_guard.simulation_changed();
+        }
+
+        if (!complete) {
+            complete = true;
+            for (int b = 0; b < box_count; ++b) {
+                if (boxes[b].active) {
+                    complete = false;
+                    break;
+                }
+            }
+        }
+    }
+    if (!complete || total_distance >= CLASSIC_INF_COST) return false;
+    if (vehicle_distance) *vehicle_distance = total_distance;
+    return true;
+}
+
+bool SemanticSolver::classic_opportunistic_completion_leaves_finite_assignment(
+    const point* simulated_box_pos,
+    const bool* simulated_box_active,
+    const bool* simulated_target_occupied,
+    int completed_box,
+    int completed_target,
+    point player_after_push,
+    int* remaining_assignment_cost,
+    const point* planned_bomb_wall) {
+    if (remaining_assignment_cost) {
+        *remaining_assignment_cost = CLASSIC_INF_COST;
+    }
+    if (!simulated_box_pos || !simulated_box_active ||
+        !simulated_target_occupied ||
+        completed_box < 0 || completed_box >= box_count ||
+        completed_target < 0 || completed_target >= target_count) {
+        return false;
+    }
+
+    bool feasible = false;
+    bool resource_exhausted = false;
+    int computed_remaining_cost = CLASSIC_INF_COST;
+    {
+        PlanningSimulationCacheViewGuard cache_guard;
+        SolverPlanningStateTransaction::Scope simulation(
+            planning_state_transaction,
+            PlanningMutationMode::Simulation);
+        PlanningStateMutator<SolverPlanningStateTransaction> mutate(
+            planning_state_transaction, simulation);
+        bool state_applied = simulation.valid() &&
+            mutate.set_player_position_components(&player, player_after_push);
+        for (int b = 0; state_applied && b < box_count; ++b) {
+            const bool active = b == completed_box
+                              ? false
+                              : simulated_box_active[b];
+            state_applied =
+                mutate.set_box_position_components(
+                    boxes, box_count, b, simulated_box_pos[b]) &&
+                mutate.set_box_active(boxes, box_count, b, active);
+        }
+        for (int t = 0; state_applied && t < target_count; ++t) {
+            const bool occupied = t == completed_target
+                                ? true
+                                : simulated_target_occupied[t];
+            state_applied = planning_state_transaction.assign(
+                simulation, &classic_target_occupied[t], occupied);
+        }
+        if (state_applied) {
+            cache_guard.simulation_changed();
+            int remaining_boxes[MAX_BOXES];
+            int remaining_targets[MAX_TARGETS];
+            int remaining_box_count = 0;
+            int remaining_target_count = 0;
+            for (int b = 0; b < box_count; ++b) {
+                if (b != completed_box && simulated_box_active[b]) {
+                    remaining_boxes[remaining_box_count++] = b;
+                }
+            }
+            for (int t = 0; t < target_count; ++t) {
+                if (t != completed_target &&
+                    !simulated_target_occupied[t]) {
+                    remaining_targets[remaining_target_count++] = t;
+                }
+            }
+            feasible = classic_assignment_has_finite_solution(
+                remaining_boxes,
+                remaining_box_count,
+                remaining_targets,
+                remaining_target_count,
+                &computed_remaining_cost,
+                &resource_exhausted);
+            if (!feasible && !resource_exhausted) {
+                ClassicJointCost continuation = {};
+                continuation.feasible = false;
+                if (remaining_box_count <= CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+                    SimpleVector<ClassicJointMemoEntry> memo;
+                    continuation = classic_evaluate_joint_sequence(memo);
+                } else {
+                    const int continuation_depth =
+                        classic_route_horizon_depth(
+                            remaining_box_count,
+                            CLASSIC_JOINT_EXACT_MAX_ACTIVE);
+                    continuation = classic_evaluate_bounded_sequence(
+                        continuation_depth,
+                        RT_NULL, 0, RT_NULL, 0,
+                        RT_NULL, 0, RT_NULL);
+                }
+                if (continuation.feasible) {
+                    feasible = true;
+                    computed_remaining_cost = continuation.distance;
+                }
+            }
+            if (!feasible && !resource_exhausted && planned_bomb_wall &&
+                planned_bomb_wall->x > 0 && planned_bomb_wall->x < rows - 1 &&
+                planned_bomb_wall->y > 0 && planned_bomb_wall->y < cols - 1 &&
+                is_wall(planned_bomb_wall->x, planned_bomb_wall->y)) {
+                BombRouteSelection replanned_bomb;
+                if (select_distance_first_bomb_route(
+                        *planned_bomb_wall, false, &replanned_bomb)) {
+                    SimpleVector<point> removed;
+                    collect_blast_tiles(replanned_bomb.actual_wall,
+                                        &removed,
+                                        /*skip_player=*/true,
+                                        /*skip_boxes=*/true);
+                    SolverBombGridDelta::Scope bomb_scope(
+                        planning_bomb_grid_delta,
+                        PlanningMutationMode::Simulation);
+                    if (!removed.failed() && !removed.empty() &&
+                        bomb_scope.valid() &&
+                        apply_bomb_grid_simulation(
+                            simulation,
+                            bomb_scope,
+                            replanned_bomb.bomb_index,
+                            replanned_bomb.result.new_player_pos,
+                            removed)) {
+                        cache_guard.simulation_changed();
+                        int after_bomb_cost = CLASSIC_INF_COST;
+                        feasible = classic_assignment_has_finite_solution(
+                            remaining_boxes,
+                            remaining_box_count,
+                            remaining_targets,
+                            remaining_target_count,
+                            &after_bomb_cost,
+                            &resource_exhausted);
+                        if (!feasible && !resource_exhausted) {
+                            ClassicJointCost continuation = {};
+                            continuation.feasible = false;
+                            if (remaining_box_count <=
+                                CLASSIC_JOINT_EXACT_MAX_ACTIVE) {
+                                SimpleVector<ClassicJointMemoEntry> memo;
+                                continuation =
+                                    classic_evaluate_joint_sequence(memo);
+                            } else {
+                                const int continuation_depth =
+                                    classic_route_horizon_depth(
+                                        remaining_box_count,
+                                        CLASSIC_JOINT_EXACT_MAX_ACTIVE);
+                                continuation =
+                                    classic_evaluate_bounded_sequence(
+                                        continuation_depth,
+                                        RT_NULL, 0, RT_NULL, 0,
+                                        RT_NULL, 0, RT_NULL);
+                            }
+                            if (continuation.feasible) {
+                                feasible = true;
+                                after_bomb_cost = continuation.distance;
+                            }
+                        }
+                        if (feasible && !resource_exhausted) {
+                            computed_remaining_cost =
+                                classic_route_saturating_add(
+                                    replanned_bomb.route_distance,
+                                    after_bomb_cost,
+                                    CLASSIC_INF_COST);
+#if SDBG_VERBOSE
+                            SDBG_LOG("[CLASSIC-OPPORTUNITY] accept-after-bomb box=(%d,%d) target=(%d,%d) wall=(%d,%d) bomb_distance=%d remaining=%d\n",
+                                     simulated_box_pos[completed_box].x + 1,
+                                     simulated_box_pos[completed_box].y + 1,
+                                     targets[completed_target].pos.x + 1,
+                                     targets[completed_target].pos.y + 1,
+                                     replanned_bomb.actual_wall.x + 1,
+                                     replanned_bomb.actual_wall.y + 1,
+                                     replanned_bomb.route_distance,
+                                     after_bomb_cost);
+#endif
+                        }
+                    }
+                }
+            }
+#if SDBG_VERBOSE
+            if (!feasible || resource_exhausted) {
+                SDBG_LOG("[CLASSIC-OPPORTUNITY] reject box=(%d,%d) target=(%d,%d) remaining_boxes=%d remaining_targets=%d resource=%d\n",
+                         simulated_box_pos[completed_box].x + 1,
+                         simulated_box_pos[completed_box].y + 1,
+                         targets[completed_target].pos.x + 1,
+                         targets[completed_target].pos.y + 1,
+                         remaining_box_count,
+                         remaining_target_count,
+                         resource_exhausted ? 1 : 0);
+                for (int rb = 0; rb < remaining_box_count; ++rb) {
+                    const int box_index = remaining_boxes[rb];
+                    for (int rt = 0; rt < remaining_target_count; ++rt) {
+                        const int target_index = remaining_targets[rt];
+                        const SolverCostResult edge = classic_compute_raw_cost(
+                            box_index, target_index);
+                        SDBG_LOG("[CLASSIC-OPPORTUNITY] edge box=(%d,%d) target=(%d,%d) cost=%d termination=%d\n",
+                                 boxes[box_index].pos.x + 1,
+                                 boxes[box_index].pos.y + 1,
+                                 targets[target_index].pos.x + 1,
+                                 targets[target_index].pos.y + 1,
+                                 edge.cost,
+                                 (int)edge.termination);
+                    }
+                }
+            }
+#endif
+        }
+    }
+#ifdef CLASSIC_BFS_CACHE
+    planning_cache_invalidate_simulation_view();
+#endif
+    if (remaining_assignment_cost && feasible && !resource_exhausted) {
+        *remaining_assignment_cost = computed_remaining_cost;
+    }
+    return feasible && !resource_exhausted;
+}
+
+SemanticSolver::ResidualGainResult
+SemanticSolver::classic_try_bomb_route_completion_prefix(
+    const BombRouteSelection& planned_route) {
+    if (game_mode != GAME_MODE_CLASSIC || !planned_route.found ||
+        !planned_route.result.success || planned_route.result.path.empty() ||
+        planned_route.actual_wall.x <= 0 ||
+        planned_route.actual_wall.x >= rows - 1 ||
+        planned_route.actual_wall.y <= 0 ||
+        planned_route.actual_wall.y >= cols - 1) {
+        return ResidualGainResult::NONE;
+    }
+
+    const SimpleVector<Action> expanded =
+        expandPathNodes(planned_route.result.path, player);
+    if (expanded.failed()) {
+        last_execution_resource_exhausted = true;
+        rt_snprintf(last_action_status, sizeof(last_action_status),
+                    "Plan resource exhausted: classic-bomb-opportunity");
+        return ResidualGainResult::EXECUTION_FAILED;
+    }
+
+    point simulated_player = player;
+    const point planned_bomb_wall = planned_route.actual_wall;
+    SimpleVector<Action> prefix;
+    int completed_prefix_distance = 0;
+
+    auto predict_after_planned_bomb = [&](int completed_box,
+                                          int completed_target,
+                                          point player_before_bomb,
+                                          int prefix_push_distance,
+                                          bool continue_existing_route,
+                                          int completed_prefix_distance,
+                                          int* total_vehicle_distance)
+        -> bool {
+        if (total_vehicle_distance) {
+            *total_vehicle_distance = CLASSIC_INF_COST;
+        }
+        bool predicted = false;
+        int predicted_total = CLASSIC_INF_COST;
+        {
+            PlanningSimulationCacheViewGuard cache_guard;
+            SolverPlanningStateTransaction::Scope planning_scope(
+                planning_state_transaction,
+                PlanningMutationMode::Simulation);
+            SolverBombGridDelta::Scope bomb_scope(
+                planning_bomb_grid_delta,
+                PlanningMutationMode::Simulation);
+            PlanningStateMutator<SolverPlanningStateTransaction> mutate(
+                planning_state_transaction, planning_scope);
+            bool state_applied = planning_scope.valid() &&
+                bomb_scope.valid() &&
+                mutate.set_player_position_components(
+                    &player, player_before_bomb);
+            if (state_applied && completed_box >= 0) {
+                state_applied =
+                    completed_box < box_count &&
+                    completed_target >= 0 &&
+                    completed_target < target_count &&
+                    mutate.set_box_position_components(
+                        boxes, box_count, completed_box, point(-1, -1)) &&
+                    mutate.set_box_active(
+                        boxes, box_count, completed_box, false) &&
+                    planning_state_transaction.assign(
+                        planning_scope,
+                        &classic_target_occupied[completed_target],
+                        true);
+            }
+            if (state_applied) {
+                cache_guard.simulation_changed();
+                BombRouteSelection replanned_bomb;
+                const BombRouteSelection* bomb_route = &planned_route;
+                if (!continue_existing_route) {
+                    if (!select_distance_first_bomb_route(
+                            planned_bomb_wall, false, &replanned_bomb)) {
+                        bomb_route = RT_NULL;
+                    } else {
+                        bomb_route = &replanned_bomb;
+                    }
+                }
+                if (bomb_route) {
+                    SimpleVector<point> removed;
+                    collect_blast_tiles(
+                        bomb_route->actual_wall,
+                        &removed,
+                        /*skip_player=*/true,
+                        /*skip_boxes=*/true);
+                    if (!removed.failed() && !removed.empty() &&
+                        apply_bomb_grid_simulation(
+                            planning_scope,
+                            bomb_scope,
+                            bomb_route->bomb_index,
+                            bomb_route->result.new_player_pos,
+                            removed)) {
+                        cache_guard.simulation_changed();
+                        int completion_distance = CLASSIC_INF_COST;
+                        if (classic_predict_full_completion_vehicle_distance(
+                                &completion_distance)) {
+                            int bomb_distance = bomb_route->route_distance;
+                            if (continue_existing_route) {
+                                bomb_distance -= completed_prefix_distance;
+                            }
+                            predicted_total = classic_route_saturating_add(
+                                prefix_push_distance,
+                                bomb_distance,
+                                CLASSIC_INF_COST);
+                            predicted_total = classic_route_saturating_add(
+                                predicted_total,
+                                completion_distance,
+                                CLASSIC_INF_COST);
+                            predicted = predicted_total < CLASSIC_INF_COST;
+                        }
+                    }
+                }
+            }
+        }
+        if (predicted && total_vehicle_distance) {
+            *total_vehicle_distance = predicted_total;
+        }
+        return predicted;
+    };
+
+    auto try_boundary = [&]() -> ResidualGainResult {
+        ClassicOpportunisticCompletionRank best_rank = {};
+        best_rank.feasible = false;
+        int best_box_index = -1;
+        int best_target_index = -1;
+        point best_box_pos(-1, -1);
+        point best_destination(-1, -1);
+        bool baseline_computed = false;
+        bool baseline_complete = false;
+        int baseline_vehicle_distance = CLASSIC_INF_COST;
+        for (int b = 0; b < box_count; ++b) {
+            if (!boxes[b].active) continue;
+            const point box_pos = boxes[b].pos;
+            const point dir = normalize_axis_step(simulated_player, box_pos);
+            if (point_manhattan_len(dir) != 1) continue;
+            const point destination((int8_t)(box_pos.x + dir.x),
+                                    (int8_t)(box_pos.y + dir.y));
+            if (destination.x <= 0 || destination.x >= rows - 1 ||
+                destination.y <= 0 || destination.y >= cols - 1 ||
+                is_wall(destination.x, destination.y) ||
+                is_occupied(destination)) {
+                continue;
+            }
+            const int target_index = classic_find_free_target_at(destination);
+            if (!classic_opportunistic_completion_geometry(
+                    -1, b,
+                    simulated_player.x, simulated_player.y,
+                    box_pos.x, box_pos.y,
+                    destination.x, destination.y,
+                    target_index >= 0, true) ||
+                target_index < 0) {
+                continue;
+            }
+
+            if (!baseline_computed) {
+                baseline_complete = predict_after_planned_bomb(
+                    -1, -1, simulated_player, 0,
+                    true, completed_prefix_distance,
+                    &baseline_vehicle_distance);
+                baseline_computed = true;
+            }
+            int candidate_vehicle_distance = CLASSIC_INF_COST;
+            const bool candidate_complete = predict_after_planned_bomb(
+                b, target_index, box_pos, 1,
+                false, completed_prefix_distance,
+                &candidate_vehicle_distance);
+            if (!classic_bomb_completion_prefix_strictly_shortens_vehicle_route(
+                    baseline_complete,
+                    baseline_vehicle_distance,
+                    candidate_complete,
+                    candidate_vehicle_distance,
+                    CLASSIC_INF_COST)) {
+                continue;
+            }
+            const ClassicOpportunisticCompletionRank rank = {
+                true, candidate_vehicle_distance, b, target_index
+            };
+            if (!classic_opportunistic_completion_rank_better(rank, best_rank)) {
+                continue;
+            }
+            best_rank = rank;
+            best_box_index = b;
+            best_target_index = target_index;
+            best_box_pos = box_pos;
+            best_destination = destination;
+        }
+        if (best_box_index < 0 || best_target_index < 0) {
+            return ResidualGainResult::NONE;
+        }
+
+        Action push = {};
+        push.type = ActionType::PUSH;
+        push.pos = best_destination;
+        push.box_char = boxes[best_box_index].id;
+        push.player_to = best_box_pos;
+        prefix.push_back(push);
+        if (prefix.failed()) {
+            last_execution_resource_exhausted = true;
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Plan resource exhausted: classic-bomb-prefix");
+            return ResidualGainResult::EXECUTION_FAILED;
+        }
+        if (!execute_plan_step_by_step(prefix)) {
+            return ResidualGainResult::EXECUTION_FAILED;
+        }
+#if SDBG_VERBOSE
+        SDBG_LOG("[CLASSIC-OPPORTUNITY] complete-route baseline=%d candidate=%d saving=%d\n",
+                 baseline_vehicle_distance,
+                 best_rank.remaining_assignment_cost,
+                 baseline_vehicle_distance -
+                     best_rank.remaining_assignment_cost);
+#endif
+        player = best_box_pos;
+        if (boxes[best_box_index].active ||
+            !classic_target_occupied[best_target_index]) {
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Classic bomb opportunity was not committed");
+            return ResidualGainResult::EXECUTION_FAILED;
+        }
+        return ResidualGainResult::ACTION_TAKEN;
+    };
+
+    ResidualGainResult boundary = try_boundary();
+    if (boundary != ResidualGainResult::NONE) return boundary;
+    for (int i = 0; i < expanded.size; ++i) {
+        const Action& action = expanded[i];
+        if (action.type != ActionType::MOVE) break;
+        prefix.push_back(action);
+        if (prefix.failed()) {
+            last_execution_resource_exhausted = true;
+            rt_snprintf(last_action_status, sizeof(last_action_status),
+                        "Plan resource exhausted: classic-bomb-prefix");
+            return ResidualGainResult::EXECUTION_FAILED;
+        }
+        const point next_player = action_player_target(action);
+        completed_prefix_distance = classic_route_saturating_add(
+            completed_prefix_distance,
+            heuristic(simulated_player, next_player),
+            CLASSIC_INF_COST);
+        if (completed_prefix_distance >= CLASSIC_INF_COST) {
+            return ResidualGainResult::NONE;
+        }
+        simulated_player = next_player;
+        boundary = try_boundary();
+        if (boundary != ResidualGainResult::NONE) return boundary;
+    }
+    return ResidualGainResult::NONE;
 }
 
 bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int nb,
@@ -27222,13 +28231,15 @@ bool SemanticSolver::classic_solve_greedy() {
         [&](const SimpleVector<Action>& route,
             int primary_box_index,
             int protected_target_a,
+            int protected_owner_a,
             int protected_target_b,
+            int protected_owner_b,
             SimpleVector<Action>* interrupt_path,
             int* completed_box_index,
             point* interrupted_primary_box_pos,
             point* interrupted_player) -> bool {
-        if (!interrupt_path || !completed_box_index || route.empty() ||
-            primary_box_index < 0 || primary_box_index >= box_count) {
+        if (!interrupt_path || !completed_box_index ||
+            primary_box_index < -1 || primary_box_index >= box_count) {
             return false;
         }
         interrupt_path->clear();
@@ -27245,7 +28256,7 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         point simulated_player = player;
         SimpleVector<Action> expanded = expandPathNodes(route, player);
-        if (expanded.failed() || expanded.empty()) return false;
+        if (expanded.failed()) return false;
         for (int i = 0; i < expanded.size; ++i) {
             if (expanded[i].type == ActionType::EXPLODE) return false;
         }
@@ -27263,74 +28274,14 @@ bool SemanticSolver::classic_solve_greedy() {
             return false;
         };
 
-        auto remaining_assignment_is_finite =
-            [&](int completed_box, int completed_target,
-                point player_after_push) -> bool {
-            bool feasible = false;
-            bool resource_exhausted = false;
-            {
-                PlanningSimulationCacheViewGuard cache_guard;
-                SolverPlanningStateTransaction::Scope simulation(
-                    planning_state_transaction,
-                    PlanningMutationMode::Simulation);
-                PlanningStateMutator<SolverPlanningStateTransaction> mutate(
-                    planning_state_transaction, simulation);
-                bool state_applied = simulation.valid() &&
-                    mutate.set_player_position_components(
-                        &player, player_after_push);
-                for (int b = 0; state_applied && b < box_count; ++b) {
-                    const bool active = b == completed_box
-                                      ? false
-                                      : simulated_box_active[b];
-                    state_applied =
-                        mutate.set_box_position_components(
-                            boxes, box_count, b,
-                            simulated_box_pos[b]) &&
-                        mutate.set_box_active(
-                            boxes, box_count, b, active);
-                }
-                for (int t = 0; state_applied && t < target_count; ++t) {
-                    const bool occupied = t == completed_target
-                                        ? true
-                                        : simulated_target_occupied[t];
-                    state_applied = planning_state_transaction.assign(
-                        simulation,
-                        &classic_target_occupied[t],
-                        occupied);
-                }
-                if (state_applied) {
-                    cache_guard.simulation_changed();
-                    int remaining_boxes[MAX_BOXES];
-                    int remaining_targets[MAX_TARGETS];
-                    int remaining_box_count = 0;
-                    int remaining_target_count = 0;
-                    for (int b = 0; b < box_count; ++b) {
-                        if (b != completed_box && simulated_box_active[b]) {
-                            remaining_boxes[remaining_box_count++] = b;
-                        }
-                    }
-                    for (int t = 0; t < target_count; ++t) {
-                        if (t != completed_target &&
-                            !simulated_target_occupied[t]) {
-                            remaining_targets[remaining_target_count++] = t;
-                        }
-                    }
-                    feasible = classic_assignment_has_finite_solution(
-                        remaining_boxes,
-                        remaining_box_count,
-                        remaining_targets,
-                        remaining_target_count,
-                        RT_NULL,
-                        &resource_exhausted);
-                }
-            }
-#ifdef CLASSIC_BFS_CACHE
-            planning_cache_invalidate_simulation_view();
-#endif
-            return feasible && !resource_exhausted;
-        };
-
         auto try_boundary = [&]() -> bool {
+            ClassicOpportunisticCompletionRank best_rank = {};
+            best_rank.feasible = false;
+            int best_box_index = -1;
+            int best_target_index = -1;
+            point best_box_pos(-1, -1);
+            point best_destination(-1, -1);
+
             for (int b = 0; b < box_count; ++b) {
                 if (!simulated_box_active[b] || b == primary_box_index) continue;
                 const point box_pos = simulated_box_pos[b];
@@ -27357,31 +28308,60 @@ bool SemanticSolver::classic_solve_greedy() {
                         target_index >= 0,
                         !destination_has_object(destination)) ||
                     target_index < 0 ||
-                    target_index == protected_target_a ||
-                    target_index == protected_target_b) {
+                    classic_opportunistic_target_is_reserved_for_other_box(
+                        b, target_index,
+                        protected_target_a, protected_owner_a,
+                        protected_target_b, protected_owner_b)) {
                     continue;
                 }
-                if (!remaining_assignment_is_finite(b, target_index,
-                                                    box_pos)) continue;
-                Action push = {};
-                push.type = ActionType::PUSH;
-                push.pos = destination;
-                push.box_char = boxes[b].id;
-                push.player_to = box_pos;
-                interrupt_path->push_back(push);
-                if (interrupt_path->failed()) {
-                    interrupt_path->clear();
-                    return false;
+                int remaining_assignment_cost = CLASSIC_INF_COST;
+                const bool remaining_finite =
+                    classic_opportunistic_completion_leaves_finite_assignment(
+                        simulated_box_pos,
+                        simulated_box_active,
+                        simulated_target_occupied,
+                        b,
+                        target_index,
+                        box_pos,
+                        &remaining_assignment_cost);
+                if (!remaining_finite) {
+                    continue;
                 }
-                *completed_box_index = b;
-                if (interrupted_primary_box_pos) {
-                    *interrupted_primary_box_pos =
-                        simulated_box_pos[primary_box_index];
+                const ClassicOpportunisticCompletionRank rank = {
+                    true,
+                    remaining_assignment_cost,
+                    b,
+                    target_index
+                };
+                if (!classic_opportunistic_completion_rank_better(
+                        rank, best_rank)) {
+                    continue;
                 }
-                if (interrupted_player) *interrupted_player = box_pos;
-                return true;
+                best_rank = rank;
+                best_box_index = b;
+                best_target_index = target_index;
+                best_box_pos = box_pos;
+                best_destination = destination;
             }
-            return false;
+            if (best_box_index < 0 || best_target_index < 0) return false;
+
+            Action push = {};
+            push.type = ActionType::PUSH;
+            push.pos = best_destination;
+            push.box_char = boxes[best_box_index].id;
+            push.player_to = best_box_pos;
+            interrupt_path->push_back(push);
+            if (interrupt_path->failed()) {
+                interrupt_path->clear();
+                return false;
+            }
+            *completed_box_index = best_box_index;
+            if (interrupted_primary_box_pos && primary_box_index >= 0) {
+                *interrupted_primary_box_pos =
+                    simulated_box_pos[primary_box_index];
+            }
+            if (interrupted_player) *interrupted_player = best_box_pos;
+            return true;
         };
 
         if (try_boundary()) return true;
@@ -27417,6 +28397,47 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         interrupt_path->clear();
         return false;
+    };
+
+    auto try_execute_committed_boundary_completion =
+        [&](int protected_target_a,
+            int protected_owner_a,
+            int protected_target_b,
+            int protected_owner_b) -> int {
+        SimpleVector<Action> committed_boundary;
+        SimpleVector<Action> boundary_completion;
+        int completed_box_index = -1;
+        if (!build_zero_approach_completion_interrupt(
+                committed_boundary,
+                -1,
+                protected_target_a,
+                protected_owner_a,
+                protected_target_b,
+                protected_owner_b,
+                &boundary_completion,
+                &completed_box_index,
+                RT_NULL,
+                RT_NULL)) {
+            return 0;
+        }
+        if (!execute_plan_after_deferred(boundary_completion,
+                                         0.0f, 0.0f, RT_NULL)) {
+            solver_log("Classic boundary opportunity exec failed: %s",
+                       last_action_status);
+            g_classic_error_code = last_execution_resource_exhausted
+                                 ? CLS_ERR_RESOURCE_EXHAUSTED
+                                 : CLS_ERR_EXEC_FAIL;
+            return -1;
+        }
+        if (completed_box_index < 0 || completed_box_index >= box_count ||
+            boxes[completed_box_index].active) {
+            solver_log("Classic boundary opportunity was not committed");
+            g_classic_error_code = CLS_ERR_INCOMPLETE;
+            return -1;
+        }
+        progress_prefix_used_since_completion = false;
+        capture_replay_frame();
+        return 1;
     };
 
     auto try_post_push_route_bomb_gain =
@@ -27634,8 +28655,11 @@ bool SemanticSolver::classic_solve_greedy() {
         [&](const int* cur_box_indices, int cur_nb,
             const int* cur_tgt_indices, int cur_nt,
             const int* cur_cost, int cur_n,
-            const int* cur_assignment) -> int {
-        if (progress_prefix_used_since_completion ||
+            const int* cur_assignment,
+            bool completing_route_found) -> int {
+        if (!classic_progress_prefix_search_needed(
+                completing_route_found,
+                progress_prefix_used_since_completion) ||
             cur_box_indices == RT_NULL || cur_tgt_indices == RT_NULL ||
             cur_cost == RT_NULL || cur_assignment == RT_NULL ||
             cur_nb <= 1 || cur_nt < cur_nb || cur_n <= 0) {
@@ -28170,11 +29194,14 @@ bool SemanticSolver::classic_solve_greedy() {
                                             suffix_depth)) {
                                         SimpleVector<ClassicJointMemoEntry> memo;
                                         suffix =
-                                            classic_evaluate_joint_sequence(memo);
+                                            classic_evaluate_joint_sequence(
+                                                memo);
                                     } else {
                                         suffix =
                                             classic_evaluate_bounded_sequence(
-                                                suffix_depth);
+                                                suffix_depth,
+                                                RT_NULL, 0, RT_NULL, 0,
+                                                RT_NULL, 0, RT_NULL);
                                     }
                                 }
                             }
@@ -28433,12 +29460,15 @@ bool SemanticSolver::classic_solve_greedy() {
                                         remaining_after_chain,
                                         suffix_depth)) {
                                     SimpleVector<ClassicJointMemoEntry> memo;
-                                    suffix =
-                                        classic_evaluate_joint_sequence(memo);
+                                        suffix =
+                                            classic_evaluate_joint_sequence(
+                                                memo);
                                 } else {
                                     suffix =
-                                        classic_evaluate_bounded_sequence(
-                                            suffix_depth);
+                                            classic_evaluate_bounded_sequence(
+                                                suffix_depth,
+                                                RT_NULL, 0, RT_NULL, 0,
+                                                RT_NULL, 0, RT_NULL);
                                 }
                             }
                         }
@@ -28602,7 +29632,9 @@ bool SemanticSolver::classic_solve_greedy() {
                         tail = classic_evaluate_joint_sequence(memo);
                     } else {
                         tail = classic_evaluate_bounded_sequence(
-                            progress_root_horizon_depth);
+                            progress_root_horizon_depth,
+                            RT_NULL, 0, RT_NULL, 0,
+                            RT_NULL, 0, RT_NULL);
                     }
                 }
             }
@@ -28696,7 +29728,9 @@ bool SemanticSolver::classic_solve_greedy() {
                     rolling = classic_evaluate_joint_sequence(memo);
                 } else {
                     rolling = classic_evaluate_bounded_sequence(
-                        progress_root_horizon_depth);
+                        progress_root_horizon_depth,
+                        RT_NULL, 0, RT_NULL, 0,
+                        RT_NULL, 0, RT_NULL);
                 }
                 if (rolling.feasible &&
                     rolling.first_box_index == best_box_index &&
@@ -28810,6 +29844,13 @@ bool SemanticSolver::classic_solve_greedy() {
         last_buffer_id = boxes[best_box_index].id;
         last_buffer_from = prefix_from;
         progress_prefix_used_since_completion = true;
+        const int boundary_result =
+            try_execute_committed_boundary_completion(
+                best_target_index,
+                best_box_index,
+                best_blocker_target_index,
+                best_blocker_box_index);
+        if (boundary_result != 0) return boundary_result;
         capture_replay_frame();
 
         // Continue only with routes solved again below from committed state.
@@ -28859,7 +29900,9 @@ bool SemanticSolver::classic_solve_greedy() {
                     blocker_route.path,
                     best_blocker_box_index,
                     best_blocker_target_index,
+                    best_blocker_box_index,
                     best_staging_target_index,
+                    best_box_index,
                     &opportunity_interrupt,
                     &opportunity_box_index,
                     RT_NULL,
@@ -28943,7 +29986,9 @@ bool SemanticSolver::classic_solve_greedy() {
                     staged_route.path,
                     best_box_index,
                     best_staging_target_index,
+                    best_box_index,
                     best_blocker_target_index,
+                    best_blocker_box_index,
                     &staged_opportunity_path,
                     &staged_opportunity_box,
                     &interrupted_staged_box,
@@ -29132,10 +30177,22 @@ bool SemanticSolver::classic_solve_greedy() {
         bool round_resource_exhausted = false;
         point deadlock_box(-1, -1);
         point deadlock_target(-1, -1);
-        
+
+        int relaxed_push_cost[MAX_BOXES * MAX_TARGETS];
+        for (int i = 0; i < n * n; ++i) {
+            relaxed_push_cost[i] = CLASSIC_INF_COST;
+        }
+        if (bomb_count == 0) {
+            classic_build_relaxed_push_cost_matrix(
+                box_indices, nb, tgt_indices, nt, n, relaxed_push_cost);
+        }
         solver_log("Classic: cost matrix %dx%d (nb=%d nt=%d)", n, n, nb, nt);
         for (int b = 0; b < nb; ++b) {
             for (int t = 0; t < nt; ++t) {
+                if (bomb_count == 0 &&
+                    relaxed_push_cost[b * n + t] >= CLASSIC_INF_COST) {
+                    continue;
+                }
                 const SolverCostResult pair =
                     classic_compute_raw_cost(box_indices[b], tgt_indices[t]);
                 cost[b * n + t] = pair.cost;
@@ -29479,7 +30536,8 @@ bool SemanticSolver::classic_solve_greedy() {
             box_indices, nb,
             tgt_indices, nt,
             cost, n,
-            assignment);
+            assignment,
+            joint_plan_found);
         if (progress_prefix_result < 0) return fail_after_deferred_flush();
         if (progress_prefix_result > 0) {
             safe_prefix_chain_box_index = -1;
@@ -29845,6 +30903,22 @@ bool SemanticSolver::classic_solve_greedy() {
                                             safe_prefix_chain_to).y,
                         normalize_axis_step(cand_box_pos, prefix_box).x,
                         normalize_axis_step(cand_box_pos, prefix_box).y) &&
+                    [&]() {
+                        const point push_direction = normalize_axis_step(
+                            prefix_player, prefix_box);
+                        const point next_box(
+                            (int8_t)(prefix_box.x + push_direction.x),
+                            (int8_t)(prefix_box.y + push_direction.y));
+                        return point_manhattan_len(push_direction) != 1 ||
+                               classic_find_free_target_at(next_box) < 0 ||
+                               !classic_safe_prefix_stops_before_target(
+                                   prefix_player.x,
+                                   prefix_player.y,
+                                   prefix_box.x,
+                                   prefix_box.y,
+                                   next_box.x,
+                                   next_box.y);
+                    }() &&
                     !(boxes[cand_bi].id == last_buffer_id &&
                       prefix_box == last_buffer_from)) {
                     int prefix_distance = score_vehicle_grid_distance(prefix);
@@ -29980,6 +31054,19 @@ bool SemanticSolver::classic_solve_greedy() {
             safe_prefix_chain_target_index = safe_prefix_target_idx;
             safe_prefix_chain_from = prefix_from;
             safe_prefix_chain_to = safe_prefix_box_pos;
+            const int boundary_result =
+                try_execute_committed_boundary_completion(
+                    safe_prefix_target_idx,
+                    safe_prefix_box_idx,
+                    -1,
+                    -1);
+            if (boundary_result < 0) return false;
+            if (boundary_result > 0) {
+                safe_prefix_chain_box_index = -1;
+                safe_prefix_chain_target_index = -1;
+                safe_prefix_chain_from = point(-1, -1);
+                safe_prefix_chain_to = point(-1, -1);
+            }
             continue;
         }
 
@@ -30352,6 +31439,8 @@ bool SemanticSolver::classic_solve_greedy() {
                 res.path,
                 bi,
                 ti,
+                bi,
+                -1,
                 -1,
                 &opportunity_path,
                 &opportunity_box_index,

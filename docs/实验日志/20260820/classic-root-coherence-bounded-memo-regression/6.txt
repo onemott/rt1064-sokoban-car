@@ -1,0 +1,93 @@
+sdbg_load 5
+[SDBG] Loading map 5: map_35 ...
+Game Mode set to: Classic (0)
+=== Solver Debug | Map: map_35 | Move: 0/0 | Frame: 1/1 ===
+Player: g0=(6,2) g1=(7,3) heading=^
+################
+#------#-------#
+#---#-$---$---##
+#---#--....#.-##
+#--*#.--#-$----#
+#---#.----$-.-##
+#-^-#.--$---####
+#---###*--#$---#
+#--#-$#--$#--$-#
+#--#-----------#
+#-----##----#-##
+################
+---
+[SDBG] Map map_35 loaded, auto-detected mode: Classic
+msh >
+msh >semantic_set_mode 0
+Game Mode set to: Classic (0)
+msh >
+msh >sdbg_solve
+[SDBG] Solving map 5 in dry_run mode ...
+[SPROF] stage=init state=done ms=4 total=4 mode=0
+[SPROF] stage=phase0_skip state=done ms=4 total=8 mode=0
+[SPROF] stage=preid_skip state=done ms=5 total=13 mode=0
+[SPROF] stage=phase1_skip state=done ms=5 total=18 mode=0
+[SPROF] stage=phase2_classic state=done ms=4886 total=4904 mode=0
+[SPROF] stage=phase3_skip state=done ms=5 total=4909 mode=0
+[SDBG] TOTAL elapsed_ms=4915 (dry_run end)
+[SDBG]   build_ms=0 core_ms=4881 (GREEDY_OK)
+[SPROF] summary reason=dry_run end
+[SPROF] metric=subtask_full calls=7980 hits=1168 ms=4791 max=3 work=334697
+[SPROF] metric=subtask_reach calls=122 hits=15 ms=11 max=0 work=1629
+[SPROF] metric=subtask_key calls=8102 hits=0 ms=59 max=1 work=0
+[SPROF] metric=subtask_setup calls=6919 hits=0 ms=189 max=1 work=0
+[SPROF] metric=subtask_direct calls=6728 hits=0 ms=596 max=1 work=30371
+[SPROF] metric=subtask_player calls=312866 hits=1256 ms=1221 max=1 work=8155853
+[SPROF] metric=subtask_order calls=311237 hits=0 ms=428 max=1 work=0
+[SPROF] metric=subtask_path calls=287242 hits=0 ms=726 max=1 work=1583183
+[SPROF] metric=subtask_transition calls=493636 hits=0 ms=388 max=1 work=0
+[SPROF] metric=subtask_finish calls=517 hits=0 ms=56 max=1 work=0
+[SPROF] metric=goal_distance calls=6919 hits=6636 ms=40 max=1 work=33124
+[SPROF] metric=bfs_path calls=47559 hits=43316 ms=542 max=1 work=306987
+[SPROF] metric=observation calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=uncertain_prefix calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=preid_candidate calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=phase2_select calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=graph_report calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=physical_report calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=phase2_sequence calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=phase2_box_select calls=0 hits=0 ms=0 max=0 work=0
+[SPROF] metric=bomb_route calls=22 hits=0 ms=52 max=35 work=0
+[SDBG] Solve ended. Complete: YES. Replay frames: 55, moves: 54
+msh >
+msh >sdbg_info
+====== Solver Debug Info ======
+  Map     : 5 - map_35
+  Size    : 12 x 16
+  Solved  : YES
+  Frames  : 55
+  Move    : 0 / 54
+  Player  : g0=(6,2) g1=(7,3) heading=^
+[TASK-SPAN] batch_count=1 max_chain=9 physical_merge=2 boundary_split=6 partial_pair_pushes=0
+  Boxes   : 9
+    [a] (2,6) active
+    [b] (2,10) active
+    [c] (4,10) active
+    [d] (5,10) active
+    [e] (6,8) active
+    [f] (7,11) active
+    [g] (8,5) active
+    [h] (8,9) active
+    [i] (8,13) active
+  Targets : 9
+    [.] (3,7)
+    [.] (3,8)
+    [.] (3,9)
+    [.] (3,10)
+    [.] (3,12)
+    [.] (4,5)
+    [.] (5,5)
+    [.] (5,12)
+    [.] (6,5)
+  Bombs   : 2
+    (4,3)
+    (7,7)
+  Auto-play: stopped
+===============================
+msh >
+msh >

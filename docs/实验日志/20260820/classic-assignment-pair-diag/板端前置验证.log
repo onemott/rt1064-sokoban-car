@@ -1,0 +1,60 @@
+
+ \ | /
+- RT -     Thread Operating System
+ / | \     4.0.3 build Aug 20 2026
+ 2006 - 2020 Copyright by rt-thread team
+msh >
+msh >
+msh >
+msh >
+msh >list_memheap
+memheap   pool size  max used size available size
+-------- ---------- ------------- --------------
+sdram    17204336   4168          17200168
+heap     167812     165824        1988 
+msh >
+msh >list_thread
+thread   pri  status      sp     stack size max used left tick  error
+-------- ---  ------- ---------- ----------  ------  ---------- ---
+leave_st  17  suspend 0x0000037c 0x00000800    43%   0x0000000a 000
+display   19  suspend 0x0000012c 0x00001000    10%   0x0000000b 000
+omvwd     10  suspend 0x000000b4 0x00000800    08%   0x0000000a 000
+omvmap    11  suspend 0x0000047c 0x00002000    14%   0x0000000a 000
+buzzer    12  suspend 0x000000e8 0x00000c00    07%   0x00000002 000
+tshell    21  running 0x00000234 0x0000c000    01%   0x00000006 000
+tidle0    31  ready   0x00000054 0x00000100    64%   0x00000009 000
+main      19  suspend 0x000005c0 0x00018000    02%   0x00000011 000
+msh >
+msh >sdbg_list
+[SDBG] Available maps:
+  [0] map_30  (Classic)
+  [1] map_31  (Classic)
+  [2] map_32  (Classic)
+  [3] map_33  (Classic)
+  [4] map_34  (Classic)
+  [5] map_35  (Classic)
+  [6] map_36  (Classic)
+  [7] map_37  (Classic)
+  [8] map_38  (Classic)
+  [9] map_39  (Classic)
+  [10] map_40  (Classic)
+  [11] map_42  (Classic)
+  [12] map_43  (Classic)
+  [13] map_44  (Semantic)
+  [14] map_t0  (Semantic)
+  [15] map_t1  (Semantic)
+  [16] map_t2  (Semantic)
+  [17] map_t3  (Semantic)
+  [18] map_t4  (Semantic)
+  [19] map_n0  (Semantic)
+  [20] map_n1  (Semantic)
+  [21] map_n2  (Semantic)
+  [22] map_n3  (Semantic)
+  [23] map_n4  (Semantic)
+  [24] map_m0  (Classic)
+  [25] map_m1  (Classic)
+  [26] map_m2  (Classic)
+  [27] map_m3  (Classic)
+  [28] map_m4  (Classic)
+msh >
+msh >
