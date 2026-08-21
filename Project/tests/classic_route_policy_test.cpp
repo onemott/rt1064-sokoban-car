@@ -149,8 +149,8 @@ void test_static_push_distance_respects_box_support_geometry() {
 void test_general_pairing_separates_box_work_from_vehicle_approach() {
     const ClassicPairingRank fewer_turns = {0, 8, 40, 2, 70, 90, 4, 2};
     const ClassicPairingRank more_turns = {0, 3, 18, 4, 30, 42, 1, 3};
-    expect(classic_pairing_rank_better(fewer_turns, more_turns),
-           "fewer turns must beat a shorter current-player approach");
+    expect(classic_pairing_rank_better(more_turns, fewer_turns),
+           "a shorter current-player route beats fewer turns");
 
     const ClassicPairingRank equal_turns_near_car =
         {0, 8, 20, 2, 95, 80, 5, 4};
@@ -170,11 +170,11 @@ void test_general_pairing_separates_box_work_from_vehicle_approach() {
            "mixed score applies after turns, distance, and route score tie");
 }
 
-void test_assigned_pair_sequence_uses_turns_before_vehicle_distance() {
+void test_assigned_pair_sequence_uses_vehicle_distance_first() {
     const ClassicSequenceRank fewer_turns = {0, 12, 24, 2, 40, 5, 4, 2};
     const ClassicSequenceRank more_turns = {0, 3, 8, 4, 30, 4, 1, 3};
-    expect(classic_sequence_rank_better(fewer_turns, more_turns),
-           "after assignment, task order minimizes turns before vehicle travel");
+    expect(classic_sequence_rank_better(more_turns, fewer_turns),
+           "after assignment, task order minimizes vehicle travel first");
 
     const ClassicSequenceRank equal_travel_lower_route_score =
         {0, 14, 8, 2, 25, 7, 5, 4};
@@ -190,9 +190,9 @@ void test_assigned_pair_sequence_uses_turns_before_vehicle_distance() {
 
     const ClassicSequenceRank incoherent_fewer_turns =
         {2, 1, 5, 0, 8, 1, 0, 0};
-    expect(classic_sequence_rank_better(more_turns,
-                                        incoherent_fewer_turns),
-           "a coherent assigned route wins before vehicle-turn ordering");
+    expect(classic_sequence_rank_better(incoherent_fewer_turns,
+                                        more_turns),
+           "route-shape costs cannot override shorter vehicle travel");
 }
 
 void test_infeasible_and_saturated_candidates() {
@@ -219,15 +219,15 @@ void test_stable_ties_follow_mixed_then_runtime_order() {
            "runtime box order is the stable final tie-break");
 }
 
-void test_route_quality_is_turns_then_distance_then_box_shape() {
+void test_route_quality_is_distance_then_shape_tiebreaks() {
     const ClassicRouteHorizonRank shorter_with_more_shape_cost =
         rank(true, 10, 10, 80, 4, 4, 8, 200);
     const ClassicRouteHorizonRank longer_clean_route =
         rank(true, 11, 10, 1, 0, 0, 0, 0);
-    expect(classic_route_horizon_rank_better(longer_clean_route,
-                                             shorter_with_more_shape_cost,
+    expect(classic_route_horizon_rank_better(shorter_with_more_shape_cost,
+                                             longer_clean_route,
                                              999999),
-           "fewer turns beat a shorter route when turns are primary");
+           "shorter vehicle travel remains primary over turns and shape");
 
     const ClassicRouteHorizonRank equal_distance_fewer_turns =
         rank(true, 10, 10, 90, 3, 3, 1, 100);
@@ -248,21 +248,21 @@ void test_route_quality_is_turns_then_distance_then_box_shape() {
            "box-route penalties apply only after distance and turns tie");
 }
 
-void test_route_horizon_rejects_incoherent_box_work_before_shorter_travel() {
+void test_route_horizon_uses_incoherence_only_after_vehicle_distance() {
     const ClassicRouteHorizonRank coherent =
         rank(true, 16, 16, 8, 4, 4, 5, 20, 0);
     const ClassicRouteHorizonRank shorter_incoherent =
         rank(true, 10, 10, 1, 0, 0, 0, 0, 2);
     expect(classic_route_horizon_rank_better(
-               coherent, shorter_incoherent, 999999),
-           "bounded root ranking rejects target-incoherent box work");
+               shorter_incoherent, coherent, 999999),
+           "bounded root ranking cannot trade vehicle distance for box shape");
 }
 
 void test_completion_quality_uses_the_same_lexicographic_rule() {
     const ClassicCompletionRank shorter = {20, 5, 100, 50, 2, 3};
     const ClassicCompletionRank longer = {21, 0, 0, 0, 0, 0};
-    expect(classic_completion_rank_better(longer, shorter),
-           "greedy completion prefers fewer turns before distance");
+    expect(classic_completion_rank_better(shorter, longer),
+           "completion ranking keeps travelled vehicle distance primary");
 
     const ClassicCompletionRank fewer_turns = {20, 2, 100, 50, 4, 4};
     const ClassicCompletionRank more_turns = {20, 3, 0, 0, 0, 0};
@@ -297,6 +297,17 @@ void test_remaining_turn_lower_bound_uses_required_push_axes() {
            "pushing opposite the required row direction must first reverse");
     expect(classic_min_remaining_box_turns(5, 5, 5, 5, 3) == 0,
            "a box already on target has no remaining turn lower bound");
+}
+
+void test_push_support_reposition_lower_bound_counts_vehicle_work() {
+    expect(classic_push_support_reposition_lower_bound(0, 0) == 0,
+           "continuing one push direction needs no support reposition");
+    expect(classic_push_support_reposition_lower_bound(0, 2) == 2,
+           "changing push axes requires at least two vehicle grid cells");
+    expect(classic_push_support_reposition_lower_bound(0, 1) == 4,
+           "reversing a push requires moving around the box");
+    expect(classic_push_support_reposition_lower_bound(-1, 2) == 0,
+           "an unknown direction contributes no unsafe lower-bound cost");
 }
 
 void test_existing_exact_budget_bounds_general_horizon() {
@@ -344,6 +355,25 @@ void test_progress_prefix_requires_strict_complete_route_saving() {
            "an equal-distance staging prefix cannot add an unnecessary task");
 }
 
+void test_verified_first_improvement_requires_two_proven_routes() {
+    const int infinity = 999999;
+    expect(classic_verified_first_improvement_acceptable(
+               true, 48, true, 52, false, infinity),
+           "a fully predicted candidate may replace a longer complete baseline");
+    expect(classic_verified_first_improvement_acceptable(
+               true, 48, false, infinity, true, infinity),
+           "a baseline pruned at candidate plus one proves strict improvement");
+    expect(!classic_verified_first_improvement_acceptable(
+               true, 48, true, 48, false, infinity),
+           "an equal complete route is not an improvement");
+    expect(!classic_verified_first_improvement_acceptable(
+               true, 48, false, infinity, false, infinity),
+           "an unknown baseline cannot authorize a timed partial result");
+    expect(!classic_verified_first_improvement_acceptable(
+               false, 48, true, 52, false, infinity),
+           "an incomplete candidate is never eligible");
+}
+
 void test_progress_prefix_rejects_infeasible_and_saturated_routes() {
     expect(!classic_progress_prefix_improves(
                progress_prefix_rank(false, 1, 1, 0, 0, 0),
@@ -357,28 +387,61 @@ void test_progress_prefix_rejects_infeasible_and_saturated_routes() {
            "a saturated staging route cannot be selected");
 }
 
-void test_progress_prefix_ranking_is_turns_then_distance_and_stable() {
+void test_progress_prefix_recovery_ranking_is_distance_then_stable() {
     const ClassicProgressPrefixRank current =
-        progress_prefix_rank(true, 4, 20, 8, 2, 3);
+        progress_prefix_rank(true, 4, 20, 8, 2, 3, 2);
     const ClassicProgressPrefixRank shorter =
-        progress_prefix_rank(true, 6, 15, 20, 4, 4);
+        progress_prefix_rank(true, 6, 15, 20, 4, 4, 6);
+    const ClassicProgressPrefixRank longer_with_fewer_turns =
+        progress_prefix_rank(true, 3, 23, 1, 0, 0, 0);
     const ClassicProgressPrefixRank equal_lower_mixed =
-        progress_prefix_rank(true, 5, 19, 3, 5, 5);
+        progress_prefix_rank(true, 5, 19, 3, 5, 5, 2);
     const ClassicProgressPrefixRank equal_stable =
-        progress_prefix_rank(true, 5, 19, 8, 1, 7);
+        progress_prefix_rank(true, 5, 19, 8, 1, 7, 2);
 
-    expect(classic_progress_prefix_rank_better(shorter, current, 30, 999999),
-           "shorter staged total breaks equal-turn prefix ties");
+    expect(classic_progress_prefix_rank_better(
+               shorter, current, 30, 10, 999999),
+           "recovery pre-ranking keeps approximate vehicle distance primary");
+    expect(!classic_progress_prefix_rank_better(longer_with_fewer_turns,
+                                                current,
+                                                30,
+                                                10,
+                                                999999),
+           "fewer turns cannot authorize a longer recovery route");
     expect(classic_progress_prefix_rank_better(equal_lower_mixed,
                                                current,
                                                30,
+                                               10,
                                                999999),
            "mixed score breaks equal-turn and distance ties");
     expect(classic_progress_prefix_rank_better(equal_stable,
                                                current,
                                                30,
+                                               10,
                                                999999),
            "runtime order is the final staged-route tie-break");
+}
+
+void test_progress_complete_route_ranking_is_distance_then_stable_order() {
+    const ClassicProgressPrefixRank current =
+        progress_prefix_rank(true, 4, 20, 8, 2, 3, 2);
+    const ClassicProgressPrefixRank shorter =
+        progress_prefix_rank(true, 6, 15, 20, 4, 4, 6);
+    const ClassicProgressPrefixRank longer_with_fewer_turns =
+        progress_prefix_rank(true, 3, 23, 1, 0, 0, 0);
+
+    expect(classic_progress_complete_vehicle_route_rank_better(
+               shorter, current, 999999),
+           "a proved shorter complete vehicle route beats fewer turns");
+    expect(!classic_progress_complete_vehicle_route_rank_better(
+                longer_with_fewer_turns, current, 999999),
+           "fewer turns cannot override longer proved vehicle travel");
+
+    const ClassicProgressPrefixRank equal_total_fewer_turns =
+        progress_prefix_rank(true, 5, 19, 0, 9, 9, 9);
+    expect(!classic_progress_complete_vehicle_route_rank_better(
+                equal_total_fewer_turns, current, 999999),
+           "an equal vehicle route uses stable runtime order, not partial-route turns");
 }
 
 void test_progress_prefix_can_recover_infeasible_baseline() {
@@ -408,13 +471,136 @@ void test_progress_prefix_must_change_the_next_task() {
            "staging may deliberately change the selected target");
 }
 
-void test_progress_prefix_only_recovers_when_no_completion_route_exists() {
-    expect(!classic_progress_prefix_search_needed(true, false),
-           "a completing route suppresses non-completing prefix search");
-    expect(!classic_progress_prefix_search_needed(false, true),
-           "only one recovery prefix is allowed before completion");
-    expect(classic_progress_prefix_search_needed(false, false),
+void test_progress_prefix_searches_once_per_completion_epoch() {
+    expect(classic_progress_prefix_search_needed(true, false, 8),
+           "an eight-box completing route remains comparable with a staged exchange");
+    expect(!classic_progress_prefix_search_needed(false, true, 8),
+           "only one staging prefix is allowed before completion");
+    expect(classic_progress_prefix_search_needed(false, false, 9),
            "prefix recovery remains available when no completion route exists");
+    expect(classic_progress_prefix_search_needed(true, false, 16),
+           "complete-route comparison has no fixture-sized box-count gate");
+    expect(!classic_progress_prefix_search_needed(true, false, 0),
+           "an empty task set does not search for a progress prefix");
+}
+
+void test_progress_baseline_includes_complete_executable_matching() {
+    expect(classic_progress_has_executable_baseline(true, 0, 8),
+           "a selected joint plan is an executable completion baseline");
+    expect(classic_progress_has_executable_baseline(false, 8, 8),
+           "a complete executable matching still requires strict route comparison");
+    expect(!classic_progress_has_executable_baseline(false, 7, 8),
+           "an incomplete matching may use progress-prefix recovery semantics");
+    expect(!classic_progress_has_executable_baseline(false, 0, 0),
+           "an empty task set does not invent a completion baseline");
+}
+
+void test_progress_prefix_compares_complete_vehicle_routes() {
+    expect(classic_progress_completion_prefix_improves_vehicle_route(
+               true, 20, 3, true, 14, 999999),
+           "a three-step prefix plus fourteen-step suffix beats a twenty-step baseline");
+    expect(!classic_progress_completion_prefix_improves_vehicle_route(
+                true, 20, 5, true, 15, 999999),
+           "an equal complete vehicle route preserves the baseline");
+    expect(!classic_progress_completion_prefix_improves_vehicle_route(
+                true, 20, 2, false, 0, 999999),
+           "a partial suffix cannot beat a complete baseline");
+    expect(!classic_progress_completion_prefix_improves_vehicle_route(
+                false, 999999, 4, true, 12, 999999),
+           "an unknown baseline cannot prove a strict vehicle-route saving");
+}
+
+void test_assignment_cost_is_only_vehicle_distance() {
+    expect(classic_assignment_vehicle_cost(17, 999999) == 17,
+           "an executable pairing exposes its car distance unchanged");
+    expect(classic_assignment_vehicle_cost(-1, 999999) == 999999,
+           "a negative pairing distance is unavailable");
+    expect(classic_assignment_vehicle_cost(999999, 999999) == 999999,
+           "planner infinity remains unavailable");
+}
+
+void test_optional_frontier_rejects_partial_timing_results() {
+    expect(classic_optional_frontier_result_usable(6, 6, false, false),
+           "a fully evaluated deterministic frontier may be committed");
+    expect(classic_optional_frontier_result_usable(2, 6, true, false),
+           "an admissible bound may prove the remaining frontier irrelevant");
+    expect(!classic_optional_frontier_result_usable(5, 6, false, false),
+           "a partial frontier cannot depend on which candidate ran first");
+    expect(!classic_optional_frontier_result_usable(6, 6, true, true),
+           "a deadline hit discards the entire optional result");
+}
+
+void test_progress_prediction_state_deduplication() {
+    expect(classic_progress_prediction_state_same(
+               4, 7, 4, 6, 4,
+               4, 7, 4, 6, 4),
+           "different candidate sources for one physical state are duplicates");
+    expect(!classic_progress_prediction_state_same(
+               4, 8, 4, 7, 4,
+               4, 7, 4, 6, 4),
+           "a farther intermediate endpoint remains a distinct prediction");
+    expect(!classic_progress_prediction_state_same(
+               5, 7, 4, 6, 4,
+               4, 7, 4, 6, 4),
+           "different boxes are never merged by coordinate coincidence");
+}
+
+void test_progress_suffix_dynamic_bound_is_admissible() {
+    expect(classic_progress_suffix_bound_excludes_route(12, 31, 43, 999999),
+           "a lower bound equal to the exclusive limit proves no improvement");
+    expect(!classic_progress_suffix_bound_excludes_route(12, 30, 43, 999999),
+           "a route that may still beat the limit remains eligible");
+    expect(!classic_progress_suffix_bound_excludes_route(
+               12, 31, 999999, 999999),
+           "an infinite incumbent never prunes a completion proof");
+}
+
+void test_progress_proposal_prefers_reduced_suffix_work_at_equal_total() {
+    const ClassicProgressProposalRank farther = {
+        true, 20, 11, 9, 3, 5, 40
+    };
+    const ClassicProgressProposalRank shorter_prefix = {
+        true, 20, 13, 7, 2, 4, 30
+    };
+    expect(classic_progress_proposal_rank_better(
+               farther, shorter_prefix),
+           "equal optimistic totals retain a longer useful prefix when it "
+           "reduces more unavoidable suffix work");
+    expect(classic_progress_proposal_rank_better(
+               {true, 19, 18, 1, 9, 9, 99}, farther),
+           "a smaller optimistic complete total remains the primary proposal key");
+    expect(!classic_progress_proposal_rank_better(
+                {false, 0, 0, 0, 0, 0, 0}, farther),
+           "a proposal without a finite relaxed completion is not selected");
+}
+
+void test_progress_recovery_requires_a_complete_formal_suffix() {
+    expect(classic_progress_complete_proposal_acceptable(
+               false, 999999, 4, true, 12, 999999),
+           "a recovery root may choose a fully materialized candidate without "
+           "inventing a complete no-prefix baseline");
+    expect(!classic_progress_complete_proposal_acceptable(
+                false, 999999, 4, false, 12, 999999),
+           "an incomplete recovery suffix is never accepted");
+    expect(classic_progress_complete_proposal_acceptable(
+               true, 20, 3, true, 16, 999999),
+           "a candidate must strictly shorten an available complete baseline");
+    expect(!classic_progress_complete_proposal_acceptable(
+                true, 20, 4, true, 16, 999999),
+           "an equal complete route preserves the existing scheduler route");
+}
+
+void test_progress_candidates_preserve_direction_diversity() {
+    expect(classic_progress_direction_slot(-1, 0) == 0,
+           "upward staging has its own candidate slot");
+    expect(classic_progress_direction_slot(1, 0) == 1,
+           "downward staging has its own candidate slot");
+    expect(classic_progress_direction_slot(0, -1) == 2,
+           "left staging has its own candidate slot");
+    expect(classic_progress_direction_slot(0, 1) == 3,
+           "right staging has its own candidate slot");
+    expect(classic_progress_direction_slot(1, 1) < 0,
+           "diagonal pushes are never generated");
 }
 
 void test_blocker_chain_continues_only_with_fresh_replanning_inputs() {
@@ -971,23 +1157,35 @@ int main() {
     test_box_route_coherence_is_geometry_driven();
     test_static_push_distance_respects_box_support_geometry();
     test_general_pairing_separates_box_work_from_vehicle_approach();
-    test_assigned_pair_sequence_uses_turns_before_vehicle_distance();
+    test_assigned_pair_sequence_uses_vehicle_distance_first();
     test_infeasible_and_saturated_candidates();
     test_stable_ties_follow_mixed_then_runtime_order();
-    test_route_quality_is_turns_then_distance_then_box_shape();
-    test_route_horizon_rejects_incoherent_box_work_before_shorter_travel();
+    test_route_quality_is_distance_then_shape_tiebreaks();
+    test_route_horizon_uses_incoherence_only_after_vehicle_distance();
     test_completion_quality_uses_the_same_lexicographic_rule();
     test_vehicle_direction_index_covers_axis_and_diagonal_segments();
     test_remaining_turn_lower_bound_uses_required_push_axes();
+    test_push_support_reposition_lower_bound_counts_vehicle_work();
     test_existing_exact_budget_bounds_general_horizon();
     test_bounded_search_is_reserved_for_large_task_sets();
     test_bounded_search_keeps_a_uniform_frontier_width();
     test_progress_prefix_requires_strict_complete_route_saving();
+    test_verified_first_improvement_requires_two_proven_routes();
     test_progress_prefix_rejects_infeasible_and_saturated_routes();
-    test_progress_prefix_ranking_is_turns_then_distance_and_stable();
+    test_progress_prefix_recovery_ranking_is_distance_then_stable();
+    test_progress_complete_route_ranking_is_distance_then_stable_order();
     test_progress_prefix_can_recover_infeasible_baseline();
     test_progress_prefix_must_change_the_next_task();
-    test_progress_prefix_only_recovers_when_no_completion_route_exists();
+    test_progress_prefix_searches_once_per_completion_epoch();
+    test_progress_baseline_includes_complete_executable_matching();
+    test_progress_prefix_compares_complete_vehicle_routes();
+    test_assignment_cost_is_only_vehicle_distance();
+    test_optional_frontier_rejects_partial_timing_results();
+    test_progress_prediction_state_deduplication();
+    test_progress_suffix_dynamic_bound_is_admissible();
+    test_progress_proposal_prefers_reduced_suffix_work_at_equal_total();
+    test_progress_recovery_requires_a_complete_formal_suffix();
+    test_progress_candidates_preserve_direction_diversity();
     test_blocker_chain_continues_only_with_fresh_replanning_inputs();
     test_safe_prefix_keeps_target_progress_coherent();
     test_route_push_excess_uses_wall_aware_lower_bound();

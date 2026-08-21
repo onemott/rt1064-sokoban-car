@@ -86,9 +86,9 @@ if ($source -notmatch 'classic_hungarian\s*\(pairing_assignment_cost' -or
     $failures.Add('Classic general successor does not separate pairing from task order')
 }
 if ($source -notmatch 'classic_relaxed_assignment_edge_requires_expansion' -or
-    $source -notmatch 'classic_lexicographic_assignment_cost' -or
+    $source -notmatch 'classic_assignment_vehicle_cost\s*\(\s*vehicle_distance' -or
     $source -notmatch 'pairing_attempted\[') {
-    $failures.Add('Classic general successor does not selectively expand incoherent assignments')
+    $failures.Add('Classic general successor does not expand alternatives while assigning by vehicle distance')
 }
 if ($source -notmatch 'pairing_vehicle_distance\[' -or
     $source -notmatch 'sequence_box_slot' -or
