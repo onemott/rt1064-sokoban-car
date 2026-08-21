@@ -537,6 +537,9 @@ public:
     point last_subtask_deadlock_box;
     point last_subtask_deadlock_target;
     bool last_subtask_resource_exhausted;
+    bool classic_cost_only_requested;
+    bool last_subtask_classic_cost_hit;
+    int last_subtask_classic_cost;
     bool last_execution_resource_exhausted;
 
     SemanticSolver(const char* map_str);
@@ -707,11 +710,40 @@ private:
 
     // Search
     SimpleVector<point> get_neighbors(point p);
+    // Non-owning result for immediate cache-hit consumption. A view into the
+    // BFS cache must not survive another bfs_path() call.
+    struct BfsPathView {
+        const point* data;
+        int size;
+        bool allocation_failed;
+
+        BfsPathView()
+            : data(RT_NULL), size(0), allocation_failed(false) {}
+        explicit BfsPathView(const SimpleVector<point>& path)
+            : data(path.data),
+              size(path.size),
+              allocation_failed(path.failed()) {}
+        void reset() {
+            data = RT_NULL;
+            size = 0;
+            allocation_failed = false;
+        }
+        void bind(const SimpleVector<point>& path) {
+            data = path.data;
+            size = path.size;
+            allocation_failed = path.failed();
+        }
+        bool bound() const { return data != RT_NULL; }
+        bool empty() const { return size == 0; }
+        bool failed() const { return allocation_failed; }
+        const point& operator[](int index) const { return data[index]; }
+    };
     SimpleVector<point> bfs_path(point start, point end,
                                  const SimpleVector<point>& obstacles,
                                  int initial_dir = -1,
                                  bool price_turns_as_steps = false,
-                                 uint32_t known_layout_epoch = 0u);
+                                 uint32_t known_layout_epoch = 0u,
+                                 BfsPathView* borrowed_path = RT_NULL);
     SimpleVector<point> reduce_path_turns(const SimpleVector<point>& path, const SimpleVector<point>& obstacles);
     bool validate_L_path(point from, point to, bool row_first, const SimpleVector<point>& obstacles);
     int heuristic(point a, point b);
@@ -946,6 +978,13 @@ private:
                                                            point target_pos);
     int score_vehicle_grid_distance(const SimpleVector<Action>& path) const;
     int score_vehicle_turns(const SimpleVector<Action>& path) const;
+    int score_classic_box_route_penalty(const SubtaskResult& res,
+                                        point box_start,
+                                        point target_pos) const;
+    int score_classic_box_route_incoherent_cells(
+        const SubtaskResult& res,
+        point box_start,
+        point target_pos) const;
     int score_classic_box_route(const SubtaskResult& res,
                                 point box_start,
                                 point target_pos) const;
@@ -976,6 +1015,8 @@ private:
     bool execute_bomb_route(const BombRouteSelection& route,
                             bool allow_observation_prefix = false,
                             bool* interrupted_for_observation = RT_NULL);
+    ResidualGainResult classic_try_bomb_route_completion_prefix(
+        const BombRouteSelection& route);
     /** Rejects a box route that would be delivered before its selected target. */
     void apply_box_target_entry_policy(SubtaskResult* res,
                                        point intended_target) const;
@@ -1360,11 +1401,17 @@ private:
 
     struct ClassicJointCost {
         bool feasible;
+        int incoherent_push_cells;
         int distance;
+        int vehicle_turns;
+        int box_route_penalty;
         int mixed_score;
         int first_box_index;
         int first_target_index;
+        int first_incoherent_push_cells;
         int first_distance;
+        int first_vehicle_turns;
+        int first_box_route_penalty;
         int first_mixed_score;
     };
 
@@ -1375,31 +1422,57 @@ private:
         ClassicJointCost cost;
     };
 
+    struct ClassicBoundedMemoEntry {
+        uint16_t active_box_mask;
+        uint16_t free_target_mask;
+        point player_pos;
+        uint8_t remaining_depth;
+        ClassicJointCost cost;
+    };
+
     struct ClassicJointSearchResult {
         bool found;
         int box_slot;
         int target_slot;
         int immediate_distance;
+        int immediate_vehicle_turns;
+        int immediate_box_route_penalty;
         int immediate_mixed_score;
         int total_distance;
+        int total_vehicle_turns;
+        int total_box_route_penalty;
         int total_mixed_score;
     };
 
     ClassicJointCost classic_evaluate_joint_sequence(
         SimpleVector<ClassicJointMemoEntry>& memo);
-    ClassicJointCost classic_evaluate_bounded_sequence(int remaining_depth);
+    ClassicJointCost classic_evaluate_bounded_sequence(
+        int remaining_depth,
+        const int* root_box_indices = RT_NULL,
+        int root_nb = 0,
+        const int* root_target_indices = RT_NULL,
+        int root_nt = 0,
+        const int* root_cost = RT_NULL,
+        int root_n = 0,
+        const int* root_assignment = RT_NULL,
+        SimpleVector<ClassicBoundedMemoEntry>* memo = RT_NULL);
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
     bool classic_select_bounded_route(const int* box_indices, int nb,
                                       const int* target_indices, int nt,
+                                      const int* root_cost, int root_n,
+                                      const int* root_assignment,
                                       ClassicJointSearchResult* selected);
     bool classic_extend_straight_execution_plan(
         int first_box_idx,
         const SubtaskResult& first_result,
         SimpleVector<Action>* execution_path,
         SimpleVector<point>* task_boundary_points,
-        int* batched_box_count);
+        int* batched_box_count,
+        bool record_stats = true);
+    bool classic_predict_full_completion_vehicle_distance(
+        int* vehicle_distance);
 
     // Cost computation
     bool classic_decision_pair_allowed(int box_idx,
@@ -1411,6 +1484,13 @@ private:
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
     SolverCostResult classic_compute_raw_cost(int box_idx, int target_idx);
+    void classic_build_relaxed_push_cost_matrix(
+        const int* box_indices,
+        int nb,
+        const int* target_indices,
+        int nt,
+        int stride,
+        int* cost) const;
     int classic_try_fast_cost(int box_idx, int target_idx);
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb,
                                    int* target_indices, int nt);
@@ -1418,6 +1498,15 @@ private:
                                                 const int* target_indices, int nt,
                                                 int* total_cost,
                                                 bool* resource_exhausted = RT_NULL);
+    bool classic_opportunistic_completion_leaves_finite_assignment(
+        const point* simulated_box_pos,
+        const bool* simulated_box_active,
+        const bool* simulated_target_occupied,
+        int completed_box,
+        int completed_target,
+        point player_after_push,
+        int* remaining_assignment_cost,
+        const point* planned_bomb_wall = RT_NULL);
     bool classic_assignment_has_finite_solution_with_delta(const int* box_indices, int nb,
                                                            const int* target_indices, int nt,
                                                            const DecisionGraph& graph,

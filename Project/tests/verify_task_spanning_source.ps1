@@ -58,7 +58,7 @@ if ($extensionMatches.Count -lt 2) {
 }
 $boundaryExecutionMatches = [regex]::Matches(
     $source,
-    'execute_plan_step_by_step\s*\([^;]*&task_boundary_points\s*\)')
+    '(?:execute_plan_step_by_step|execute_plan_after_deferred)\s*\([^;]*&task_boundary_points\s*\)')
 if ($boundaryExecutionMatches.Count -lt 2) {
     $failures.Add('Semantic and Classic do not both execute with task boundaries')
 }
@@ -81,9 +81,14 @@ if ($source -notmatch 'classic_pairing_rank_better\s*\(' -or
     $source -notmatch 'score_classic_pairing_work\s*\(') {
     $failures.Add('Classic general successor still ranks pairing by current-player approach alone')
 }
-if ($source -notmatch 'classic_hungarian\s*\(pairing_cost' -or
+if ($source -notmatch 'classic_hungarian\s*\(pairing_assignment_cost' -or
     $source -notmatch 'classic_sequence_rank_better\s*\(') {
     $failures.Add('Classic general successor does not separate pairing from task order')
+}
+if ($source -notmatch 'classic_relaxed_assignment_edge_requires_expansion' -or
+    $source -notmatch 'classic_lexicographic_assignment_cost' -or
+    $source -notmatch 'pairing_attempted\[') {
+    $failures.Add('Classic general successor does not selectively expand incoherent assignments')
 }
 if ($source -notmatch 'pairing_vehicle_distance\[' -or
     $source -notmatch 'sequence_box_slot' -or

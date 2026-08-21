@@ -1,4 +1,28 @@
 # Changelog
+## 安全合并 origin/vision 求解器 (控制/参数留 main) - 2026-08-21
+
+### Changed
+
+- 从 `origin/vision` (`04ec4ce`) 只吸收求解器规划/排名/缓存，不动运动控制与参数。
+  共同祖先 `403579f`。`semantic_solver_port.cpp` 因 main=CRLF / vision=LF
+  无法按块自动合，统一 LF 后 `merge-file` 零冲突；写回保持 main 的 CRLF。
+- 吸收: Classic 完整车体路径比较、staging 物理前置校验、WIP 交接、少转弯优先、
+  cost-only 不物化路径、根代价/BFS 复用、直线 PUSH 前缀、子任务失败/连通缓存、
+  炸弹仅在解锁可达性时视为必要。配套 `classic_route_policy.h` 等策略头与 host 测试。
+- 保留 main: 关卡核验 `LEVEL_TASK_VERIFY_*`、Phase 3 返航与卡住回退、边移边转
+  `motion_move_rotate_is_pending()` 链末补偿、空图防护核验态例外。
+- 参数留 main: `BOMB_EXPLODE_MOVE_DELAY_MS=450`（vision 为 400）。
+  `motion_model.*` / `motion_parameter_defaults.h` / `project_compile_switches.h` /
+  `speed_control.*` / `isr.c` / `serial_uart.*` 相对 main 零差异。
+- `maps.h` 取 vision 的 sdbg 测试图库（生产路径仍读 OpenART 缓存，不读死地图）。
+- 未并入: vision 实验日志/验证 dumps、交接 md、ADC/PWA 测试、Keil/AGENTS 文档。
+
+### Path, Time And Verification
+
+- host: `classic_route_policy` / `any_angle` / `subtask_search_bound` / `target_entry` /
+  `simple_vector` 单测；`scripts/verify_vision_merge_no_loss.py`。
+- 板上: Keil 全量 + Classic map_2/3/4 + Semantic/Bomb 冒烟（用户执行）。
+
 ## 求解前去掉 10ms 航向积分脉冲 - 2026-08-21
 
 ### Changed

@@ -28,13 +28,15 @@ $required = @(
     'complete_box_at_target(best_blocker_box_index',
     'complete_box_at_target(best_box_index',
     'PlanningMutationMode::Simulation',
-    'execute_plan_step_by_step(progress_prefix_path)',
+    'execute_plan_after_deferred(progress_prefix_path',
     'classic_progress_prefix_changes_task_order',
+    'classic_progress_prefix_search_needed',
     'classic_progress_prefix_can_continue_fresh_chain',
+    'classic_opportunistic_completion_leaves_finite_assignment',
     'rolling_same_box_straight_completion',
     'rolling.first_box_index == best_box_index',
     'combined_path = progress_prefix_path',
-    'execute_plan_step_by_step(combined_path)',
+    'execute_plan_after_deferred(combined_path',
     'solve_subtask_by_pos(box_pos, staging_endpoint)'
 )
 foreach ($needle in $required) {
@@ -53,6 +55,54 @@ if ($body -match 'map_54|\(6\s*,\s*4\)|\(8\s*,\s*3\)|\(8\s*,\s*4\)') {
 
 if ($body.Contains('[DEBUG-PPFX]')) {
     throw 'Classic progress-prefix temporary instrumentation was not removed'
+}
+
+$bombExecution = [regex]::Match(
+    $source,
+    'bool\s+SemanticSolver::execute_bomb_route[\s\S]*?\n\}')
+if (-not $bombExecution.Success -or
+    $bombExecution.Value -notmatch 'game_mode\s*==\s*GAME_MODE_CLASSIC[\s\S]*classic_try_bomb_route_completion_prefix' -or
+    $bombExecution.Value.IndexOf('classic_try_bomb_route_completion_prefix') -gt
+        $bombExecution.Value.IndexOf('execute_plan_step_by_step(best_res.path)')) {
+    throw 'Classic bomb execution does not check safe completion opportunities before bomb mutation'
+}
+
+$bombPrefix = [regex]::Match(
+    $source,
+    'SemanticSolver::classic_try_bomb_route_completion_prefix[\s\S]*?\n\}')
+if (-not $bombPrefix.Success -or
+    $bombPrefix.Value -notmatch 'expandPathNodes' -or
+    $bombPrefix.Value -notmatch 'action\.type\s*!=\s*ActionType::MOVE' -or
+    $bombPrefix.Value -notmatch 'classic_predict_full_completion_vehicle_distance' -or
+    $bombPrefix.Value -notmatch 'classic_bomb_completion_prefix_strictly_shortens_vehicle_route' -or
+    $bombPrefix.Value -notmatch 'select_distance_first_bomb_route' -or
+    $bombPrefix.Value -notmatch 'apply_bomb_grid_simulation' -or
+    $bombPrefix.Value -notmatch 'execute_plan_step_by_step\(prefix\)') {
+    throw 'Classic bomb-prefix opportunity scan does not compare complete vehicle routes'
+}
+if ($bombPrefix.Value -match 'completed_prefix_distance\s*=\s*prefix\.size' -or
+    $bombPrefix.Value -notmatch 'heuristic\s*\(\s*simulated_player\s*,\s*next_player\s*\)') {
+    throw 'Classic bomb-prefix baseline subtracts action count instead of travelled grid distance'
+}
+
+$completionDistance = [regex]::Match(
+    $source,
+    'bool\s+SemanticSolver::classic_predict_full_completion_vehicle_distance[\s\S]*?\n\}')
+if (-not $completionDistance.Success -or
+    $completionDistance.Value -notmatch 'classic_extend_straight_execution_plan' -or
+    $completionDistance.Value -notmatch 'score_vehicle_grid_distance' -or
+    $completionDistance.Value -notmatch 'completed_in_path\s*!=\s*batched_box_count') {
+    throw 'Classic full-completion predictor does not materialize every remaining car route'
+}
+
+$opportunityFeasibility = [regex]::Match(
+    $source,
+    'bool\s+SemanticSolver::classic_opportunistic_completion_leaves_finite_assignment[\s\S]*?\n\}')
+if (-not $opportunityFeasibility.Success -or
+    $opportunityFeasibility.Value -notmatch 'select_distance_first_bomb_route' -or
+    $opportunityFeasibility.Value -notmatch 'apply_bomb_grid_simulation' -or
+    $opportunityFeasibility.Value -notmatch 'classic_assignment_has_finite_solution') {
+    throw 'Classic opportunity feasibility does not account for a still-executable planned bomb'
 }
 
 if ($body -match 'if\s*\(\s*progress_prefix_used_since_completion\s*\)\s*return\s+1') {

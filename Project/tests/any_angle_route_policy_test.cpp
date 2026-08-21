@@ -116,6 +116,27 @@ void test_corner_rewrite_may_not_turn_two_commands_into_three_at_push() {
 
 void test_corner_rewrite_preserves_the_incoming_command_merge() {
     expect(!any_angle_candidate_respects_boundary_segment_limit(
+               1,
+               -2, -2, -2, -2,
+               -2, 0, 0, -2,
+               true, -1, 0,
+               false, 0, 0),
+           "a direct diagonal may not replace a full straight prefix merged with push");
+    expect(!any_angle_candidate_respects_boundary_segment_limit(
+               2,
+               -1, 0, -1, -2,
+               -2, 0, 0, -2,
+               true, -1, 0,
+               false, 0, 0),
+           "a diagonal rewrite may not shorten a straight prefix merged with push");
+    expect(any_angle_candidate_respects_boundary_segment_limit(
+               2,
+               -2, 0, 0, -2,
+               -2, 0, 0, -2,
+               true, -1, 0,
+               false, 0, 0),
+           "an unchanged straight prefix merged with push remains admissible");
+    expect(!any_angle_candidate_respects_boundary_segment_limit(
                2,
                -1, 1, -1, 3,
                -3, 0, 0, 4,

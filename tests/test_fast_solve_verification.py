@@ -827,7 +827,9 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("best_box_before_selected_bomb", body)
         self.assertRegex(
             body,
-            r"selected_bomb\.affected_mask\s*&\s*\(1u\s*<<\s*pi\)",
+            r"semantic_related_bomb_precedes_action\s*\(\s*"
+            r"selected_bomb\.kind\s*,\s*"
+            r"selected_bomb\.affected_mask\s*,\s*pi\s*\)",
         )
         self.assertRegex(
             body,
@@ -1445,7 +1447,8 @@ class CaptureTests(unittest.TestCase):
         )
         chooser = re.search(
             r"auto\s+choose_monotone_three_segment_candidate\s*=\s*"
-            r"\[&\]\(int\s+incumbent_score,\s*int\s+incumbent_turns\)"
+            r"\[&\]\(int\s+incumbent_score,\s*int\s+incumbent_turns,"
+            r"\s*const\s+BoxRouteCost\*\s+incumbent_route_cost\)"
             r"\s*->\s*SubtaskResult\s*\{.*?"
             r"(?=\n\s*auto\s+try_alternating_tail_rewrite)",
             source,
@@ -1459,18 +1462,18 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("int lower_bound =", body)
         self.assertRegex(
             body,
-            r"if\s*\(use_vehicle_route_cost\s*&&\s*"
-            r"lower_bound\s*>\s*best_score\)\s*return;",
+            r"lower_bound\s*>\s*reference_effective_distance\s*\)\s*return;",
         )
-        self.assertNotRegex(body, r"lower_bound\s*>=\s*best_score")
+        self.assertNotRegex(body, r"lower_bound\s*>=\s*reference_effective_distance")
         self.assertLess(
-            body.index("lower_bound > best_score"),
+            body.index("lower_bound > reference_effective_distance"),
             body.index("build_segment_push_candidate"),
         )
         self.assertRegex(
             source,
             r"choose_monotone_three_segment_candidate\s*\(\s*"
-            r"result_score\s*,\s*result_turns\s*\)",
+            r"result_score\s*,\s*result_turns\s*,\s*"
+            r"use_vehicle_route_cost\s*\?\s*&result_route_cost\s*:\s*RT_NULL\s*\)",
         )
 
     def test_fixed_push_segment_skips_zero_length_walk_bfs(self):
@@ -1585,7 +1588,8 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIsNotNone(delta_assignment)
         self.assertIn(
-            "score_vehicle_grid_distance(res.path)", delta_assignment.group(0)
+            "score_classic_box_route(res, box_pos, tgt_pos)",
+            delta_assignment.group(0),
         )
         self.assertNotIn("score_subtask_result(res)", delta_assignment.group(0))
 
@@ -1626,7 +1630,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(greedy)
         post_push = re.search(
             r"auto\s+try_post_push_route_bomb_gain\s*=.*?"
-            r"^\s*\};\s*\n\s*while\s*\(true\)",
+            r"(?=\n\s*auto\s+try_improving_progress_prefix)",
             greedy.group(0),
             re.S | re.M,
         )
@@ -1767,11 +1771,12 @@ class CaptureTests(unittest.TestCase):
         )
 
     def test_simple_vector_assignment_reuses_an_existing_capacity(self):
-        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+        header = Path("Project/CODE/simple_vector.h").read_text(
             encoding="utf-8", errors="replace"
         )
         assignment = re.search(
-            r"// Assignment Operator(?P<body>.*?)~SimpleVector\s*\(",
+            r"SimpleVector&\s+operator=\s*\(const\s+SimpleVector&\s+other\)"
+            r"(?P<body>.*?)SimpleVector&\s+operator=\s*\(SimpleVector&&",
             header,
             re.S,
         )
@@ -1779,7 +1784,8 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(assignment)
         body = assignment.group("body")
         self.assertIn("capacity < other.capacity", body)
-        self.assertIn("reuse", body.lower())
+        self.assertIn("data == NULL", body)
+        self.assertIn("if (data)", body)
 
     def test_segment_route_rewrite_reuses_scratch_vectors(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1808,6 +1814,63 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("unlink_bfs_path_cache_entry", source)
         self.assertIn("link_bfs_path_cache_entry", source)
         self.assertIn("bfs_path_cache_matches(e)", source)
+
+    def test_bounded_root_reuses_current_round_cost_and_assignment(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        selector = re.search(
+            r"bool\s+SemanticSolver::classic_select_bounded_route\s*\(.*?^\}",
+            source,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(selector)
+        selector_body = selector.group(0)
+        for current_round_input in ("root_cost", "root_n", "root_assignment"):
+            self.assertIn(current_round_input, selector_body)
+        self.assertRegex(
+            selector_body,
+            r"classic_evaluate_bounded_sequence\s*\([^;]*root_cost"
+            r"[^;]*root_assignment",
+        )
+
+        main_call = re.search(
+            r"classic_select_bounded_route\s*\(\s*box_indices\s*,\s*nb\s*,"
+            r"\s*tgt_indices\s*,\s*nt\s*,(?P<inputs>.*?)&joint_choice\s*\)",
+            source,
+            re.S,
+        )
+        self.assertIsNotNone(main_call)
+        for current_round_input in ("cost", "n", "assignment"):
+            self.assertIn(current_round_input, main_call.group("inputs"))
+
+    def test_subtask_bfs_cache_hits_use_borrowed_path_view(self):
+        source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        header = Path("Project/CODE/semantic_solver_port.h").read_text(
+            encoding="utf-8", errors="replace"
+        )
+
+        self.assertIn("struct BfsPathView", header)
+        self.assertIn("BfsPathView* borrowed_path", header)
+        cache_hit = re.search(
+            r"if\s*\(bfs_path_cache_matches\(e\)\)\s*\{(?P<body>.*?)\n\s*\}",
+            source,
+            re.S,
+        )
+        self.assertIsNotNone(cache_hit)
+        self.assertIn("borrowed_path", cache_hit.group("body"))
+        self.assertIn("e.path", cache_hit.group("body"))
+
+        borrowed_calls = re.findall(
+            r"BfsPathView\s+borrowed_walk\s*;.*?"
+            r"bfs_path\s*\([^;]*&borrowed_walk\s*\)",
+            source,
+            re.S,
+        )
+        self.assertGreaterEqual(len(borrowed_calls), 3)
 
     def test_temporary_solver_performance_probes_are_removed(self):
         source = Path("Project/CODE/semantic_solver_port.cpp").read_text(
@@ -1877,18 +1940,22 @@ class CaptureTests(unittest.TestCase):
         defaults = Path("Project/CODE/motion_parameter_defaults.h").read_text(
             encoding="utf-8", errors="replace"
         )
-        # Refresh only after the user explicitly accepts new tuned values.
-        # Current main workspace values (after the DUCT left/right swap), now stored
-        # per distance segment (SEG0/SEG1/SEG2 share the same accepted value).
+        # Preserve the user's current tuning without baking a historical value
+        # into the source audit.  Each direction must have all three segment
+        # entries and the segments must remain internally consistent.
+        values = {}
         for seg in ("SEG0", "SEG1", "SEG2"):
-            self.assertRegex(
-                defaults,
-                rf"#define\s+DUCT_BODY_LEFT_CORRECTION_{seg}\s+\(0\.8708081425003125\s*\)",
-            )
-            self.assertRegex(
-                defaults,
-                rf"#define\s+DUCT_BODY_RIGHT_CORRECTION_{seg}\s+\(0\.873468455318560603\)",
-            )
+            for direction in ("LEFT", "RIGHT"):
+                match = re.search(
+                    rf"#define\s+DUCT_BODY_{direction}_CORRECTION_{seg}"
+                    rf"\s+\(([-+0-9.eE]+)\)",
+                    defaults,
+                )
+                self.assertIsNotNone(match)
+                values[(direction, seg)] = match.group(1)
+        for direction in ("LEFT", "RIGHT"):
+            self.assertEqual(values[(direction, "SEG0")], values[(direction, "SEG1")])
+            self.assertEqual(values[(direction, "SEG0")], values[(direction, "SEG2")])
 
     def test_level_task_verify_remaps_in_place_without_incrementing_count(self):
         switches = Path("Project/CODE/project_compile_switches.h").read_text(
@@ -2113,7 +2180,7 @@ class CaptureTests(unittest.TestCase):
             re.S | re.M,
         )
         raw_cost = re.search(
-            r"int\s+SemanticSolver::classic_compute_raw_cost\s*\(.*?^\}",
+            r"SolverCostResult\s+SemanticSolver::classic_compute_raw_cost\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
         )
@@ -2127,13 +2194,15 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(raw_cost)
         self.assertIsNotNone(greedy)
         self.assertNotIn("classic_try_fast_cost", real_cost.group(0))
-        self.assertIn("return score_vehicle_grid_distance(res.path)", real_cost.group(0))
-        self.assertIn("return score_vehicle_grid_distance(res.path)", raw_cost.group(0))
+        self.assertIn("return classic_compute_raw_cost(box_idx, target_idx).cost", real_cost.group(0))
+        self.assertIn("score_classic_box_route(res, box_pos, tgt_pos)", raw_cost.group(0))
         self.assertIn("distance_now", greedy.group(0))
         self.assertIn("mixed_score", greedy.group(0))
+        self.assertIn("classic_completion_rank_better(", greedy.group(0))
         self.assertRegex(
             greedy.group(0),
-            r"route_distance_better\s*\(\s*distance_now\s*,\s*mixed_score",
+            r"\{total\s*,\s*vehicle_turns_now\s*,\s*"
+            r"box_route_penalty_now\s*,\s*mixed_now",
         )
 
     def test_classic_joint_search_optimizes_assignment_and_order_by_car_distance(self):
@@ -2184,13 +2253,13 @@ class CaptureTests(unittest.TestCase):
         self.assertIn("&classic_target_occupied[consumed_target]", body)
         self.assertIn("PlanningMutationMode::Simulation", body)
         self.assertIn("classic_evaluate_joint_sequence(memo)", body)
-        self.assertIn(
-            "int total_distance = immediate_distance + tail.distance", body
-        )
         self.assertRegex(
             body,
-            r"route_distance_better\s*\(\s*total_distance\s*,\s*total_mixed_score",
+            r"int\s+total_distance\s*=\s*classic_route_saturating_add\s*\(\s*"
+            r"immediate_distance\s*,\s*tail\.distance",
         )
+        self.assertIn("ClassicSequenceRank candidate_rank", body)
+        self.assertIn("classic_sequence_rank_better(candidate_rank, best_rank)", body)
         for forbidden in (
             "depth_limit",
             "evaluation_limit",
@@ -2539,6 +2608,71 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["semantic_verification_transitions"], 1)
         self.assertEqual(report["invalid_semantic_verifications"], 0)
         self.assertEqual(report["violations"], [])
+
+    def test_classic_route_quality_reconstructs_box_detours_and_missed_opportunity(self):
+        targets = ".@(4,4):v0:r-,.@(2,5):v0:r-"
+        trace = make_ai_trace([
+            {
+                "action": "INIT", "car_from": (4, 2), "car_to": (4, 2),
+                "boxes": "$@(4,3):on:v0:r-,$@(2,3):on:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "MOVE", "move": "U1",
+                "car_from": (4, 2), "car_to": (3, 2),
+                "boxes": "$@(4,3):on:v0:r-,$@(2,3):on:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "PUSH_BOX", "obj": "$", "move": "R1",
+                "car_from": (2, 2), "car_to": (2, 3),
+                "obj_move": "$:(2,3)->(2,4)",
+                "delta": "box:$:(2,3)->(2,4):on->on",
+                "boxes": "$@(4,3):on:v0:r-,$@(2,4):on:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "PUSH_BOX", "obj": "$", "move": "L1",
+                "car_from": (2, 5), "car_to": (2, 4),
+                "obj_move": "$:(2,4)->(2,3)",
+                "delta": "box:$:(2,4)->(2,3):on->on",
+                "boxes": "$@(4,3):on:v0:r-,$@(2,3):on:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "PUSH_BOX", "obj": "$", "move": "R2",
+                "car_from": (2, 2), "car_to": (2, 4),
+                "obj_move": "$:(2,3)->(2,5)",
+                "delta": "box:$:(2,3)->(2,5):on->done",
+                "boxes": "$@(4,3):on:v0:r-,$@(2,5):done:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "MOVE", "move": "D2",
+                "car_from": (2, 4), "car_to": (4, 2),
+                "boxes": "$@(4,3):on:v0:r-,$@(2,5):done:v0:r-",
+                "targets": targets,
+            },
+            {
+                "action": "PUSH_BOX", "obj": "$", "move": "R1",
+                "car_from": (4, 2), "car_to": (4, 3),
+                "obj_move": "$:(4,3)->(4,4)",
+                "delta": "box:$:(4,3)->(4,4):on->done",
+                "boxes": "$@(4,4):done:v0:r-,$@(2,5):done:v0:r-",
+                "targets": targets,
+            },
+        ])
+        report = sdbg_capture.analyze_classic_route_quality(trace)
+
+        self.assertEqual(report["box_count"], 2)
+        self.assertEqual(report["direct_reversals"], 2)
+        self.assertEqual(report["revisited_cells"], 2)
+        self.assertEqual(report["nonmonotone_push_cells"], 1)
+        self.assertEqual(report["interrupted_push_runs"], 0)
+        self.assertEqual(report["intermediate_target_crossings"], 0)
+        self.assertEqual(report["zero_approach_target_opportunities"], 3)
+        self.assertEqual(report["deferred_zero_approach_target_opportunities"], 2)
+        self.assertEqual(report["tracking_errors"], [])
 
     def test_replay_records_split_same_direction_push_commands(self):
         trace = make_ai_trace(

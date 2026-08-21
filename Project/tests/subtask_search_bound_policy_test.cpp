@@ -31,11 +31,25 @@ void test_bound_requires_a_valid_vehicle_distance_incumbent() {
            "an invalid incumbent must not terminate search");
 }
 
+void test_turns_first_bound_is_lexicographic() {
+    expect(!subtask_turns_first_bound_exhausted(2, 20, 3, 12, true),
+           "fewer turns must remain eligible regardless of distance");
+    expect(subtask_turns_first_bound_exhausted(4, 8, 3, 12, true),
+           "more turns cannot beat the incumbent");
+    expect(subtask_turns_first_bound_exhausted(3, 13, 3, 12, true),
+           "equal turns with a worse distance lower bound can be pruned");
+    expect(!subtask_turns_first_bound_exhausted(3, 12, 3, 12, true),
+           "an equal lexicographic bound must remain eligible for tie breaking");
+    expect(!subtask_turns_first_bound_exhausted(4, 20, 3, 12, false),
+           "non-Classic searches must not use the turns-first bound");
+}
+
 }  // namespace
 
 int main() {
     test_strictly_worse_open_bound_can_stop();
     test_bound_requires_a_valid_vehicle_distance_incumbent();
+    test_turns_first_bound_is_lexicographic();
     if (failures != 0) {
         printf("subtask_search_bound_policy_test: FAIL (%d)\n", failures);
         return 1;

@@ -80,7 +80,7 @@ inline unsigned int target_entry_state_code(TargetEntryTarget target) {
            (target.available ? 1u : 0u);
 }
 
-/** Prefers executable routes with less car travel, then fewer turns. */
+/** Keeps the established Semantic/Bomb distance-first route ordering. */
 inline bool box_route_cost_is_better(BoxRouteCost candidate,
                                      BoxRouteCost incumbent) {
     const int candidate_effective_distance =
@@ -92,6 +92,21 @@ inline bool box_route_cost_is_better(BoxRouteCost candidate,
     }
     if (candidate.direction_changes != incumbent.direction_changes) {
         return candidate.direction_changes < incumbent.direction_changes;
+    }
+    if (candidate.box_direction_penalty != incumbent.box_direction_penalty) {
+        return candidate.box_direction_penalty < incumbent.box_direction_penalty;
+    }
+    return candidate.box_push_distance < incumbent.box_push_distance;
+}
+
+/** Ranks Classic routes by car turns, car travel, then box-route quality. */
+inline bool box_route_cost_turns_first_is_better(BoxRouteCost candidate,
+                                                 BoxRouteCost incumbent) {
+    if (candidate.direction_changes != incumbent.direction_changes) {
+        return candidate.direction_changes < incumbent.direction_changes;
+    }
+    if (candidate.car_grid_distance != incumbent.car_grid_distance) {
+        return candidate.car_grid_distance < incumbent.car_grid_distance;
     }
     if (candidate.box_direction_penalty != incumbent.box_direction_penalty) {
         return candidate.box_direction_penalty < incumbent.box_direction_penalty;
