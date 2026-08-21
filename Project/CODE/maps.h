@@ -6,10 +6,10 @@
  * 摄像头下发的 openmv_map_cache, 不引用本文件任何符号。
  *
  * SDBG_ENABLED — 整条 sdbg 调试链路总开关 (地图 + solver_debug 命令 + semantic_solve):
- *   1 (默认) -> 编译进调试链路, 供烧板测试。
- *   0        -> 整条链路不编译: maps / sdbg_* 命令 / semantic_solve 全部消失,
- *               正式固件零 flash / 零 RAM / 零 CPU / 零 FinSH 注册。
- *               (Keil: C/C++ -> Define 加 SDBG_ENABLED=0)
+ *   0 (源码兜底, 正式固件) -> 整条链路不编译: maps / sdbg_* 命令 / semantic_solve 全部消失,
+ *               零 flash / 零 RAM / 零 CPU / 零 FinSH 注册。
+ *   1 -> 编译进调试链路, 供烧板 sdbg 测试。
+ *               真源以 Keil C/C++ Define 的 SDBG_ENABLED 为准; 未在 Define 里写时才用本兜底 0。
  *
  * 地图数量 SDBG_MAP_NUM 由 sdbg_maps[] 实际元素数自动推导 —— 加图只需往数组
  * 追加 { "名字", "地图串" }, 数量上限 99 (alias 两位数), 其余全自动跟随:

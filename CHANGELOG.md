@@ -1,4 +1,14 @@
 # Changelog
+## Keil 显式 SDBG_ENABLED=0 — 2026-08-21
+
+### Changed
+
+- `Project/MDK/RT106X.uvprojx` 唯一 target `nor_sdram_zf_dtcm_v6` 的 C/C++ Define
+  从 `SDBG_ENABLED=1` 改为 `SDBG_ENABLED=0`。该宏会变成 `-DSDBG_ENABLED=0`，
+  盖过 `maps.h` 的 `#ifndef` 兜底；此前 Define 写 1 时，源码兜底 0 并不生效。
+- `maps.h` 注释改为：真源以 Keil Define 为准，未写 Define 时才用兜底 0。
+  源码 `#define SDBG_ENABLED 0` 未改。`RTT_LOG_ENABLED` 仍为 0。
+
 ## 安全合并 origin/vision 求解器 (控制/参数留 main) - 2026-08-21
 
 ### Changed
