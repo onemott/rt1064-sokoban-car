@@ -1232,6 +1232,33 @@
 #error "LEVEL_TASK_VERIFY_ENABLED 只支持 0 或 1。"
 #endif
 
+/* 三关核验完成后的终场动作 (2026-08-21 增)。
+ *   1 = 第 GAME_LEVEL_COUNT 关核验完成并 Phase 3 返航后, 再发一次车;
+ *       发车停稳后原地旋转 POST_LEVEL_SPIN_RETURN_TURNS 圈 (默认 1=360°),
+ *       再视觉导引返回发车区, 然后停机。这次发车不取图、不进求解、不计关。
+ *   0 = 编译剔除终场动作, 仍走 MAX_AUTO_RUN_LIMIT 查漏连跑 (历史行为)。
+ * dry_run / SDBG 不进入该路径 (无真实发车)。
+ * 真源在本头文件, 不允许覆盖。 */
+#ifdef POST_LEVEL_SPIN_RETURN_ENABLED
+#error "POST_LEVEL_SPIN_RETURN_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define POST_LEVEL_SPIN_RETURN_ENABLED  (1)
+
+#if (POST_LEVEL_SPIN_RETURN_ENABLED != 0) && (POST_LEVEL_SPIN_RETURN_ENABLED != 1)
+#error "POST_LEVEL_SPIN_RETURN_ENABLED 只支持 0 或 1。"
+#endif
+
+/* 终场原地旋转圈数。仅 POST_LEVEL_SPIN_RETURN_ENABLED=1 时参与编译。
+ * 每圈拆成 4 个 +90° 虚拟航向步, 复用观察阶段 turn_to_angle()。 */
+#ifdef POST_LEVEL_SPIN_RETURN_TURNS
+#error "POST_LEVEL_SPIN_RETURN_TURNS 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
+#endif
+#define POST_LEVEL_SPIN_RETURN_TURNS  (1u)
+
+#if POST_LEVEL_SPIN_RETURN_ENABLED && (POST_LEVEL_SPIN_RETURN_TURNS < 1u)
+#error "POST_LEVEL_SPIN_RETURN_TURNS 开启时必须至少为 1。"
+#endif
+
 /* 日志总开关 (下沉自 My_all_headfile.h, 让底层模块也能统一走 LOG_I):
  *   1 = LOG_I(...) 展开为 rt_kprintf(...), 正常输出;
  *   0 = LOG_I(...) 展开为 ((void)0), 比赛静音 (编译期消失, 零开销)。

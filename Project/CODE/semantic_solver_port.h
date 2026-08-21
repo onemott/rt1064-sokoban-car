@@ -22,8 +22,11 @@
 #define MAX_AUTO_RUN_LIMIT 5
 
 // 真实比赛关卡数（第 1 关 Classic + 其后 Semantic 关）。
-// MAX_AUTO_RUN_LIMIT(5) = GAME_LEVEL_COUNT(3) 关 + 2 次查漏发车（用户策略：
-//   小车无法自察漏推，靠多出的发车让摄像头复查补推）。
+// POST_LEVEL_SPIN_RETURN_ENABLED=1 时: 3 关核验完成并 Phase 3 返航后,
+//   再发一次车做原地旋转 + 返航, 然后停机; 该次不取图、不进求解、不计关,
+//   MAX_AUTO_RUN_LIMIT 的查漏连跑被终场路径截获, 不会出现第 5 次发车。
+// POST_LEVEL_SPIN_RETURN_ENABLED=0 时: MAX_AUTO_RUN_LIMIT(5) =
+//   GAME_LEVEL_COUNT(3) 关 + 2 次查漏发车（历史行为）。
 // 语义约束: GAME_LEVEL_COUNT <= MAX_AUTO_RUN_LIMIT（相等=无查漏期；
 //   大于=空图永放行，防护失效）。empty-map-guard 消费语义:
 //   发车次数 <  GAME_LEVEL_COUNT = 正常关卡期，空图必为识别异常 → 拦截不计关;
@@ -381,6 +384,10 @@ extern "C" int semantic_empty_map_should_reject(void);
 extern "C" int semantic_level_task_verify_is_pending(void);
 extern "C" void semantic_level_task_verify_begin(void);
 extern "C" void semantic_level_task_verify_clear(void);
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+extern "C" int semantic_post_level_spin_return_should_run(void);
+extern "C" void semantic_post_level_spin_return_begin(void);
+#endif
 extern "C" int semantic_manual_is_enabled(void);
 extern "C" void semantic_config_from_switch4(int switch4_level);
 extern "C" void semantic_manual_on_wait_map(void);

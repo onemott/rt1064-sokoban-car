@@ -21877,14 +21877,13 @@ extern "C" int solver_turn_to_virtual_angle(float target_angle)
 }
 #endif
 
-#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED
-// 发车后第一个箱子原地旋转 N 圈（实验）。
+#if EXPERIMENT_SPIN_AFTER_FIRST_BOX_ENABLED || POST_LEVEL_SPIN_RETURN_ENABLED
+// 原地旋转 N 圈。
 // 每圈拆成 4 个 +90° 虚拟航向步，逐段复用观察阶段的 turn_to_angle()：
 // 同一 TURN 角度环、ANGLE_PID_TURN_RUNTIME_MAXO_LIMIT 限幅与
 // TURN_ARRIVAL_THRESHOLD_DEG 到位阈值，因此旋转速度与正式执行任务链路中
 // 观察阶段触发的旋转完全一致，不引入第二套旋转参数。
-// 每步从当前虚拟航向 +90°，N 圈后虚拟航向回到起点（模 360 一致），
-// 后续观察转向（turn_to_face_static）不受影响。
+// 每步从当前虚拟航向 +90°，N 圈后虚拟航向回到起点（模 360 一致）。
 static bool solver_spin_in_place(unsigned int turns)
 {
     const unsigned int quarter_steps = turns * 4u;
@@ -22715,12 +22714,22 @@ bool SemanticSolver::execute_phase3_return_and_advance(uint32_t extra_dock_dwell
 
     g_auto_run_count++;
 
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+    if (g_auto_run_count > GAME_LEVEL_COUNT) {
+        PRINT_MSG("Post-level spin return already used. Halting.\n");
+        second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "post-level spin return halt");
+        ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "match complete");
+        start_zone_match_halt();
+        return false;
+    }
+#else
     if (MAX_AUTO_RUN_LIMIT > 0 && g_auto_run_count >= MAX_AUTO_RUN_LIMIT) {
         PRINT_MSG("Reached maximum auto run limit (%d). Halting.\n", MAX_AUTO_RUN_LIMIT);
         second_departure_set_error(SD_ERR_MAX_RUN_REACHED, "auto run limit reached");
         ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_RED, "auto run limit reached");
         return false;
     }
+#endif
 
     SDBG_LOG("[P3-DIAG-07] post-proc enter\n");
     PRINT_MSG("Level completed. Return dock target reached. Triggering REMAP and yielding to UART thread...\n");
@@ -25056,7 +25065,74 @@ extern "C" void semantic_level_task_verify_clear(void) {
 #endif
 }
 
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+extern "C" int semantic_post_level_spin_return_should_run(void)
+{
+    return (g_auto_run_count == GAME_LEVEL_COUNT) ? 1 : 0;
+}
+
+static void execute_post_level_spin_and_return(void)
+{
+    const ObserverPose* pose = motion_pose_get();
+    float cur_x = pose ? pose->x_cm : 0.0f;
+    float cur_y = pose ? pose->y_cm : 0.0f;
+    ReturnTargetSelection return_target = {0};
+    MoveResult move_ret = MOVE_RESULT_ABORTED;
+
+    LOG_I("[POST-LEVEL] spin %u turn then return to start\n",
+          (unsigned)POST_LEVEL_SPIN_RETURN_TURNS);
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "终场 原地旋转");
+    (void)solver_spin_in_place(POST_LEVEL_SPIN_RETURN_TURNS);
+
+    select_nearest_return_target(cur_x, cur_y, &return_target);
+    LOG_I("[POST-LEVEL] return to zone=%s\n",
+          return_target.zone_tag ? return_target.zone_tag : "?");
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, COL_YELLOW, "终场 返回发车区");
+    move_ret = execute_return_target_visual_guided_float(return_target.dock_row_g0 + 1.0f,
+                                                         return_target.dock_col_g0 + 1.0f);
+    LOG_I("[POST-LEVEL] return result=%s\n", move_result_name(move_ret));
+    start_zone_match_halt();
+    ipsPhone_show(IPS_X_LEFT, IPS_LINE0, RGB565_GREEN, "比赛结束");
+}
+
+static void post_level_spin_return_thread_entry(void* parameter)
+{
+    (void)parameter;
+    execute_post_level_spin_and_return();
+}
+
+extern "C" void semantic_post_level_spin_return_begin(void)
+{
+    rt_thread_t existing_tid = rt_thread_find((char*)"postspin");
+    rt_thread_t tid;
+
+    if (existing_tid != RT_NULL) {
+        LOG_I("[POST-LEVEL] spin-return thread already running\n");
+        return;
+    }
+    tid = rt_thread_create("postspin",
+                           post_level_spin_return_thread_entry,
+                           RT_NULL,
+                           16 * 1024,
+                           18,
+                           20);
+    if (tid != RT_NULL) {
+        rt_thread_startup(tid);
+        return;
+    }
+    LOG_I("[POST-LEVEL] failed to create spin-return thread, halt\n");
+    start_zone_match_halt();
+}
+#endif
+
 extern "C" void solve_now(void) {
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+    if (start_zone_match_is_halted() ||
+        semantic_post_level_spin_return_should_run()) {
+        LOG_I("[POST-LEVEL] skip solve_now\n");
+        return;
+    }
+#endif
     if (strlen(openmv_map_cache) > 0) {
         LOG_I("Starting solver with cached map...\n");
         semantic_solve_openmv_path(openmv_map_cache);

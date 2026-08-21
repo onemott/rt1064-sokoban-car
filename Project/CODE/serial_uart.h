@@ -109,6 +109,10 @@ ReturnRecheckState return_recheck_get_state(void);
 void start_zone_handoff_prepare_for_restart(void);
 // 新一轮比赛/调试前显式复位关卡计数和首关取图状态，避免上一轮残留影响第一关模式。
 void start_zone_handoff_reset_for_new_round(void);
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+int start_zone_match_is_halted(void);
+void start_zone_match_halt(void);
+#endif
 // 调试求解器 dry_run 期间暂停发车区超时诊断，避免后台状态机日志污染 sdbg 链路。
 void start_zone_handoff_debug_pause(uint8_t pause);
 // 正式求解前唯一物理位姿入口：要求 MAP 后 fresh ABS，且 ABS 派生格与字符图 @ 一致。

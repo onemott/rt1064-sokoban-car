@@ -1,4 +1,20 @@
 # Changelog
+## 三关核验完成后终场旋转返航 — 2026-08-21
+
+### Added
+
+- 编译开关 `POST_LEVEL_SPIN_RETURN_ENABLED`（真源 `project_compile_switches.h`，默认 1）。
+  第 `GAME_LEVEL_COUNT` 关核验完成并 Phase 3 返航后，再发一次车：停稳原地转
+  `POST_LEVEL_SPIN_RETURN_TURNS` 圈（默认 1=360°，复用观察阶段 `turn_to_angle`），
+  再视觉导引回发车区，然后停机。该次不取图、不进求解、不计关。
+- `POST_LEVEL_SPIN_RETURN_ENABLED=0` 时编译剔除终场路径，仍走
+  `MAX_AUTO_RUN_LIMIT` 查漏连跑。
+
+### Path, Time And Verification
+
+- 宿主: 无新单测（结构开关 + 发车/旋转/返航既有链路复用）。
+- 板上: 三关核验完成后应只再发一次车，转 360° 后回发车区停机，不再第 5 次发车。
+
 ## Keil 显式 SDBG_ENABLED=0 — 2026-08-21
 
 ### Changed

@@ -136,6 +136,10 @@ extern int g_auto_run_count;
 extern int semantic_empty_map_should_reject(void);
 extern int semantic_level_task_verify_is_pending(void);
 extern void semantic_level_task_verify_clear(void);
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+extern int semantic_post_level_spin_return_should_run(void);
+extern void semantic_post_level_spin_return_begin(void);
+#endif
 extern int g_last_return_zone_is_right;
 extern int semantic_auto_solve_is_enabled(void);
 extern volatile int start_zone_offset_time_ms;
@@ -2151,6 +2155,9 @@ static volatile uint8_t g_start_zone_solver_wait_active = 0u;
 static volatile uint32_t g_start_zone_solver_wait_generation = 0u;
 static volatile uint32_t g_start_zone_solver_wait_seq_floor = 0u;
 static volatile uint8_t g_start_zone_handoff_debug_paused = 0u;
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+static volatile uint8_t g_match_halted = 0u;
+#endif
 static volatile int g_start_zone_map_player_row_g0 = -1;
 static volatile int g_start_zone_map_player_col_g0 = -1;
 static volatile uint8_t g_start_zone_map_player_valid = 0u;
@@ -2468,6 +2475,9 @@ void start_zone_handoff_reset_for_new_round(void)
    second_departure_error_clear();
    return_recheck_reset();
    semantic_level_task_verify_clear();
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+   g_match_halted = 0u;
+#endif
    motion_cancel_clear();
    reset_odometry_for_second_departure();
    openmv_set_find_map_mode_startzone();
@@ -2479,6 +2489,26 @@ void start_zone_handoff_reset_for_new_round(void)
                                 "新一轮待发车");
 }
 MSH_CMD_EXPORT(start_zone_handoff_reset_for_new_round, Reset auto-run level state for a new match round);
+
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+int start_zone_match_is_halted(void)
+{
+   return (g_match_halted != 0u) ? 1 : 0;
+}
+
+void start_zone_match_halt(void)
+{
+   g_match_halted = 1u;
+   req_map_target = 0;
+   g_start_zone_map_ready_pending = 0u;
+   g_start_zone_solver_wait_active = 0u;
+   g_start_zone_solver_wait_generation++;
+   start_zone_handoff_set_state(START_ZONE_HANDOFF_IDLE,
+                                "match complete after post-level spin return",
+                                GREEN,
+                                "比赛结束");
+}
+#endif
 
 void start_zone_handoff_debug_pause(uint8_t pause)
 {
@@ -2813,6 +2843,15 @@ StartZoneSolverPoseStatus start_zone_prepare_solver_pose_from_live_abs(const cha
 
 static void start_zone_handoff_complete_with_valid_map(void)
 {
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+   if (start_zone_match_is_halted() ||
+       semantic_post_level_spin_return_should_run()) {
+       req_map_target = 0;
+       g_start_zone_map_ready_pending = 0u;
+       LOG_I("[POST-LEVEL] ignore valid-map handoff\n");
+       return;
+   }
+#endif
    start_zone_handoff_set_state(START_ZONE_HANDOFF_MAP_READY,
                                 "valid map accepted, handoff to normal entry",
                                 GREEN,
@@ -3009,6 +3048,12 @@ static int return_recheck_is_active(void)
 // 自动离开发车区（无地图状态）的独立线程
 static void leave_start_zone_thread_entry(void* parameter) {
    StartZoneHandoffMode handoff_mode = start_zone_handoff_get_mode();
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+   if (semantic_post_level_spin_return_should_run()) {
+       handoff_mode = START_ZONE_HANDOFF_MODE_OFF;
+       req_map_target = 0;
+   }
+#endif
    LOG_I("[NOMAP] Starting automatic departure from start zone (handoff_mode=%s)...\r\n",
               start_zone_handoff_mode_name(handoff_mode));
    
@@ -3248,9 +3293,17 @@ static void leave_start_zone_thread_entry(void* parameter) {
 #endif
 
    if (g_start_zone_map_ready_pending != 0u) {
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+       if (semantic_post_level_spin_return_should_run()) {
+           req_map_target = 0;
+           g_start_zone_map_ready_pending = 0u;
+       } else
+#endif
+       {
        LOG_I("[NOMAP] Valid map became ready during departure. Finish handoff now.\r\n");
        start_zone_handoff_complete_with_valid_map();
        return;
+       }
    }
 
    if (move_result != MOVE_RESULT_REACHED) {
@@ -3272,6 +3325,21 @@ static void leave_start_zone_thread_entry(void* parameter) {
        }
        return;
    }
+
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+   if (semantic_post_level_spin_return_should_run()) {
+       LOG_I("[POST-LEVEL] departure complete, skip map/solve, start spin-return\r\n");
+       ipsPhone_show(IPS_X_LEFT, IPS_LINE0, YELLOW, "终场 原地旋转");
+       req_map_target = 0;
+       g_start_zone_map_ready_pending = 0u;
+       start_zone_handoff_set_state(START_ZONE_HANDOFF_IDLE,
+                                    "post-level spin return, no map request",
+                                    YELLOW,
+                                    "终场 旋转返航");
+       semantic_post_level_spin_return_begin();
+       return;
+   }
+#endif
 
    if (handoff_mode == START_ZONE_HANDOFF_MODE_OFF) {
        LOG_I("[NOMAP] Handoff mode OFF: departure complete, request map after stop.\r\n");
@@ -3297,6 +3365,12 @@ static void leave_start_zone_thread_entry(void* parameter) {
 }
 
 void trigger_leave_start_zone(void) {
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+   if (start_zone_match_is_halted()) {
+       LOG_I("[POST-LEVEL] match halted, ignore leave-start trigger\n");
+       return;
+   }
+#endif
    rt_thread_t existing_tid = rt_thread_find("leave_st");
    if (existing_tid != RT_NULL) {
        int wait_pass;
@@ -3514,6 +3588,15 @@ static void openmv_map_thread_entry(void* parameter) {
            ipsPhone_show(IPS_X_LEFT, IPS_LINE17, WHITE, "R:%d S:%d V:%d H:%d",
                          req_map_target, start_zone_offset_time_ms, openmv_last_valid,
                          (int)start_zone_handoff_get_state());
+
+#if POST_LEVEL_SPIN_RETURN_ENABLED
+           if (start_zone_match_is_halted() ||
+               semantic_post_level_spin_return_should_run()) {
+               req_map_target = 0;
+               openmv_last_valid = false;
+               continue;
+           }
+#endif
 
            if (openmv_last_valid && strcmp(local_buf, openmv_last_map) == 0) {
                if (return_recheck_is_active()) {
