@@ -1,4 +1,27 @@
 # Changelog
+## 吸收 vision Classic 格距优先规划 (控制/参数留 main) — 2026-08-22
+
+### Changed
+
+- 从当前 `main` (`b4f70d0`) 开隔离分支 `merge/vision-distance-first-20260822`，
+  **不** `merge origin/vision`。只移植 `793bf19` 的规划/排名/缓存，控制与参数留 main。
+- Classic 排名改为整段车格距优先，转弯/箱形只作并列打破。通用 progress-prefix
+  在完整、有界比较后才交换；可选搜索共享
+  `CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS`（1800ms），超时不提交半截 frontier。
+- 配套墙感知下界、支撑位换向下界、relaxed 车程缓存、完整后缀预测 memo。
+- 保留 main：`LEVEL_TASK_VERIFY_*`、`POST_LEVEL_SPIN_RETURN_*`、`OBS_TURN_BALANCE`、
+  Phase 3 返航、边移边转链末补偿、空图防护。
+- 参数留 main：`BOMB_EXPLODE_MOVE_DELAY_MS=450`，
+  `PUSH_DELIVER_COLLISION_MARGIN_GRID=(0.0f)`。
+  `motion_model.*` / `motion_parameter_defaults.h` / `project_compile_switches.h` /
+  `speed_control.*` / `isr.c` / `serial_uart.*` 相对 main 零差异。
+
+### Path, Time And Verification
+
+- host: `classic_route_policy` / `target_entry` / `any_angle` / `subtask_search_bound` PASS。
+- source gates: progress-prefix / robustness / task-spanning PASS。
+- 板上: Keil 全量 + Classic map_2/3/4 + map_30/35/38 + Semantic/Bomb 冒烟（用户执行）。
+
 ## 三关核验完成后终场旋转返航 — 2026-08-21
 
 ### Added

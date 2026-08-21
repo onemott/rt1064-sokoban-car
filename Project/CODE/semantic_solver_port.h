@@ -304,6 +304,7 @@
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
 #define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+#define CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS 1800U
 
 // Semantic ranking runs repeatedly during recognition and bomb replanning.
 // Keep one exact next action, then price the remaining assignment with the
@@ -548,6 +549,13 @@ public:
     bool last_subtask_classic_cost_hit;
     int last_subtask_classic_cost;
     bool last_execution_resource_exhausted;
+    bool classic_optional_search_budget_active;
+    bool classic_optional_search_budget_exhausted;
+    rt_tick_t classic_optional_search_budget_start_tick;
+    rt_tick_t classic_optional_search_budget_ticks;
+    rt_tick_t classic_optional_search_budget_consumed_ticks;
+    int* classic_relaxed_vehicle_work_cache;
+    bool classic_relaxed_vehicle_work_cache_ready;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
@@ -1437,6 +1445,14 @@ private:
         ClassicJointCost cost;
     };
 
+    struct ClassicCompletionPredictionMemoEntry {
+        uint16_t active_box_mask;
+        uint16_t occupied_target_mask;
+        point player_pos;
+        point box_positions[MAX_BOXES];
+        int remaining_vehicle_distance;
+    };
+
     struct ClassicJointSearchResult {
         bool found;
         int box_slot;
@@ -1479,7 +1495,24 @@ private:
         int* batched_box_count,
         bool record_stats = true);
     bool classic_predict_full_completion_vehicle_distance(
-        int* vehicle_distance);
+        int* vehicle_distance,
+        int exclusive_upper_bound = CLASSIC_INF_COST,
+        bool* bound_pruned = RT_NULL,
+        SimpleVector<ClassicCompletionPredictionMemoEntry>* memo = RT_NULL);
+    bool classic_relaxed_completion_vehicle_distance_lower_bound(
+        int* vehicle_distance_lower_bound);
+    bool classic_prepare_relaxed_vehicle_work_cache();
+    bool classic_optional_search_budget_expired() {
+        if (!classic_optional_search_budget_active) return false;
+        if (classic_optional_search_budget_ticks == 0 ||
+            (rt_tick_t)(rt_tick_get() -
+                        classic_optional_search_budget_start_tick) >=
+                classic_optional_search_budget_ticks) {
+            classic_optional_search_budget_exhausted = true;
+            return true;
+        }
+        return false;
+    }
 
     // Cost computation
     bool classic_decision_pair_allowed(int box_idx,

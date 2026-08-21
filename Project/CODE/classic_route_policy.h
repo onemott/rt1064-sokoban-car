@@ -23,6 +23,16 @@ struct ClassicProgressPrefixRank {
     int stable_target_order;
 };
 
+struct ClassicProgressProposalRank {
+    bool feasible;
+    int optimistic_total;
+    int suffix_lower_bound;
+    int prefix_vehicle_distance;
+    int stable_box_order;
+    int stable_target_order;
+    int stable_endpoint_order;
+};
+
 struct ClassicCompletionRank {
     int vehicle_distance;
     int vehicle_turns;
@@ -34,11 +44,11 @@ struct ClassicCompletionRank {
 
 inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
                                            ClassicCompletionRank current) {
-    if (candidate.vehicle_turns != current.vehicle_turns) {
-        return candidate.vehicle_turns < current.vehicle_turns;
-    }
     if (candidate.vehicle_distance != current.vehicle_distance) {
         return candidate.vehicle_distance < current.vehicle_distance;
+    }
+    if (candidate.vehicle_turns != current.vehicle_turns) {
+        return candidate.vehicle_turns < current.vehicle_turns;
     }
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
@@ -50,6 +60,81 @@ inline bool classic_completion_rank_better(ClassicCompletionRank candidate,
         return candidate.stable_box_order < current.stable_box_order;
     }
     return candidate.stable_target_order < current.stable_target_order;
+}
+
+// Pair feasibility is established by the subtask search.  Once executable,
+// the assignment objective is the car's travelled grid distance; box-shape
+// penalties remain downstream tie-breakers and must not hide a shorter edge.
+inline int classic_assignment_vehicle_cost(int vehicle_distance,
+                                           int infinity) {
+    return vehicle_distance >= 0 && vehicle_distance < infinity
+         ? vehicle_distance
+         : infinity;
+}
+
+// A wall-clock deadline is only a hard abort.  A partially evaluated optional
+// frontier is never eligible for commit because its winner would depend on
+// cache warmth or interrupt load.
+inline bool classic_optional_frontier_result_usable(int evaluated_candidates,
+                                                    int candidate_count,
+                                                    bool frontier_proven,
+                                                    bool budget_exhausted) {
+    return !budget_exhausted && candidate_count >= 0 &&
+           evaluated_candidates >= 0 &&
+           evaluated_candidates <= candidate_count &&
+           (frontier_proven || evaluated_candidates == candidate_count);
+}
+
+inline bool classic_progress_prediction_state_same(
+    int candidate_box_index,
+    int candidate_box_row,
+    int candidate_box_col,
+    int candidate_player_row,
+    int candidate_player_col,
+    int current_box_index,
+    int current_box_row,
+    int current_box_col,
+    int current_player_row,
+    int current_player_col) {
+    return candidate_box_index == current_box_index &&
+           candidate_box_row == current_box_row &&
+           candidate_box_col == current_box_col &&
+           candidate_player_row == current_player_row &&
+           candidate_player_col == current_player_col;
+}
+
+inline bool classic_progress_suffix_bound_excludes_route(
+    int travelled_distance,
+    int remaining_lower_bound,
+    int exclusive_upper_bound,
+    int infinity) {
+    if (travelled_distance < 0 || remaining_lower_bound < 0 ||
+        exclusive_upper_bound >= infinity) {
+        return false;
+    }
+    if (travelled_distance >= exclusive_upper_bound) return true;
+    return remaining_lower_bound >=
+           exclusive_upper_bound - travelled_distance;
+}
+
+inline int classic_progress_direction_slot(int row_delta, int col_delta) {
+    if (row_delta == -1 && col_delta == 0) return 0;
+    if (row_delta == 1 && col_delta == 0) return 1;
+    if (row_delta == 0 && col_delta == -1) return 2;
+    if (row_delta == 0 && col_delta == 1) return 3;
+    return -1;
+}
+
+inline int classic_push_support_reposition_lower_bound(int previous_direction,
+                                                       int next_direction) {
+    if (previous_direction < 0 || previous_direction >= 4 ||
+        next_direction < 0 || next_direction >= 4) {
+        return 0;
+    }
+    if (previous_direction == next_direction) return 0;
+    const bool previous_vertical = previous_direction < 2;
+    const bool next_vertical = next_direction < 2;
+    return previous_vertical == next_vertical ? 4 : 2;
 }
 
 struct ClassicPairingRank {
@@ -76,14 +161,14 @@ struct ClassicSequenceRank {
 
 inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
                                         ClassicPairingRank current) {
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
     if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
         return candidate.incoherent_push_cells < current.incoherent_push_cells;
     }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
-    }
-    if (candidate.vehicle_distance != current.vehicle_distance) {
-        return candidate.vehicle_distance < current.vehicle_distance;
     }
     if (candidate.route_score != current.route_score) {
         return candidate.route_score < current.route_score;
@@ -102,14 +187,14 @@ inline bool classic_pairing_rank_better(ClassicPairingRank candidate,
 
 inline bool classic_sequence_rank_better(ClassicSequenceRank candidate,
                                          ClassicSequenceRank current) {
+    if (candidate.vehicle_distance != current.vehicle_distance) {
+        return candidate.vehicle_distance < current.vehicle_distance;
+    }
     if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
         return candidate.incoherent_push_cells < current.incoherent_push_cells;
     }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
-    }
-    if (candidate.vehicle_distance != current.vehicle_distance) {
-        return candidate.vehicle_distance < current.vehicle_distance;
     }
     if (candidate.route_score != current.route_score) {
         return candidate.route_score < current.route_score;
@@ -150,6 +235,87 @@ inline int classic_progress_prefix_total(ClassicProgressPrefixRank rank,
                                          infinity);
 }
 
+inline bool classic_progress_proposal_rank_better(
+    ClassicProgressProposalRank candidate,
+    ClassicProgressProposalRank current) {
+    if (candidate.feasible != current.feasible) return candidate.feasible;
+    if (!candidate.feasible) return false;
+    if (candidate.optimistic_total != current.optimistic_total) {
+        return candidate.optimistic_total < current.optimistic_total;
+    }
+    // At the same optimistic total, prefer the state that has already reduced
+    // more unavoidable box work. The exact full-route predictor remains the
+    // acceptance authority, so this only orders bounded proposal work.
+    if (candidate.suffix_lower_bound != current.suffix_lower_bound) {
+        return candidate.suffix_lower_bound < current.suffix_lower_bound;
+    }
+    if (candidate.prefix_vehicle_distance !=
+        current.prefix_vehicle_distance) {
+        return candidate.prefix_vehicle_distance <
+               current.prefix_vehicle_distance;
+    }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    if (candidate.stable_target_order != current.stable_target_order) {
+        return candidate.stable_target_order < current.stable_target_order;
+    }
+    return candidate.stable_endpoint_order < current.stable_endpoint_order;
+}
+
+inline bool classic_progress_complete_proposal_acceptable(
+    bool baseline_complete,
+    int baseline_vehicle_distance,
+    int prefix_vehicle_distance,
+    bool candidate_suffix_complete,
+    int candidate_suffix_vehicle_distance,
+    int infinity) {
+    if (!candidate_suffix_complete) return false;
+    const int candidate_total = classic_route_saturating_add(
+        prefix_vehicle_distance, candidate_suffix_vehicle_distance, infinity);
+    if (candidate_total >= infinity) return false;
+    if (!baseline_complete) return true;
+    return baseline_vehicle_distance >= 0 &&
+           baseline_vehicle_distance < infinity &&
+           candidate_total < baseline_vehicle_distance;
+}
+
+inline bool classic_verified_first_improvement_acceptable(
+    bool candidate_complete,
+    int candidate_total,
+    bool baseline_complete,
+    int baseline_vehicle_distance,
+    bool baseline_bound_pruned,
+    int infinity) {
+    if (!candidate_complete || candidate_total < 0 ||
+        candidate_total >= infinity) {
+        return false;
+    }
+    if (baseline_complete) {
+        return baseline_vehicle_distance >= 0 &&
+               baseline_vehicle_distance < infinity &&
+               candidate_total < baseline_vehicle_distance;
+    }
+    return baseline_bound_pruned;
+}
+
+inline bool classic_progress_completion_prefix_improves_vehicle_route(
+    bool baseline_complete,
+    int baseline_vehicle_distance,
+    int prefix_vehicle_distance,
+    bool candidate_suffix_complete,
+    int candidate_suffix_vehicle_distance,
+    int infinity) {
+    if (!candidate_suffix_complete) return false;
+    const int candidate_total = classic_route_saturating_add(
+        prefix_vehicle_distance, candidate_suffix_vehicle_distance, infinity);
+    if (candidate_total >= infinity) return false;
+    if (!baseline_complete) return false;
+    return baseline_vehicle_distance >= 0 &&
+           baseline_vehicle_distance < infinity &&
+           candidate_total < baseline_vehicle_distance;
+}
+
 // Compare a two-route exchange without subtracting costs. This is equivalent
 // to "secondary extra cost < primary saving" and naturally treats a shorter
 // secondary remainder as a negative marginal cost.
@@ -178,9 +344,7 @@ inline bool classic_progress_prefix_improves(ClassicProgressPrefixRank candidate
         return candidate.vehicle_turns < infinity &&
                classic_progress_prefix_total(candidate, infinity) < infinity;
     }
-    if (candidate.vehicle_turns != baseline_vehicle_turns) {
-        return candidate.vehicle_turns < baseline_vehicle_turns;
-    }
+    (void)baseline_vehicle_turns;
     return classic_progress_prefix_total(candidate, infinity) < baseline_total;
 }
 
@@ -217,16 +381,33 @@ inline bool classic_progress_prefix_rank_better(
         classic_progress_prefix_total(candidate, infinity);
     const int current_total =
         classic_progress_prefix_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
-    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
     }
     if (candidate.mixed_score != current.mixed_score) {
         return candidate.mixed_score < current.mixed_score;
     }
+    if (candidate.stable_box_order != current.stable_box_order) {
+        return candidate.stable_box_order < current.stable_box_order;
+    }
+    return candidate.stable_target_order < current.stable_target_order;
+}
+
+inline bool classic_progress_complete_vehicle_route_rank_better(
+    ClassicProgressPrefixRank candidate,
+    ClassicProgressPrefixRank current,
+    int infinity) {
+    if (candidate.feasible != current.feasible) return candidate.feasible;
+    if (!candidate.feasible) return false;
+    const int candidate_total =
+        classic_progress_prefix_total(candidate, infinity);
+    const int current_total =
+        classic_progress_prefix_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.stable_box_order != current.stable_box_order) {
         return candidate.stable_box_order < current.stable_box_order;
     }
@@ -266,14 +447,24 @@ inline bool classic_progress_prefix_can_continue_fresh_chain(
            staged_target_index >= 0;
 }
 
-// A non-completing prefix is a recovery tool. Once the current state already
-// has an executable route that completes a box, interrupting it with partial
-// work only adds a stop/replan boundary and can defer the same box arbitrarily.
 inline bool classic_progress_prefix_search_needed(
     bool completing_route_found,
-    bool prefix_already_used_since_completion) {
-    return !completing_route_found &&
-           !prefix_already_used_since_completion;
+    bool prefix_already_used_since_completion,
+    int active_tasks) {
+    if (prefix_already_used_since_completion || active_tasks <= 0) {
+        return false;
+    }
+    (void)completing_route_found;
+    return true;
+}
+
+inline bool classic_progress_has_executable_baseline(
+    bool joint_plan_found,
+    int executable_matching_cardinality,
+    int active_tasks) {
+    if (joint_plan_found) return true;
+    return active_tasks > 0 &&
+           executable_matching_cardinality >= active_tasks;
 }
 
 inline bool classic_route_horizon_rank_better(
@@ -283,15 +474,15 @@ inline bool classic_route_horizon_rank_better(
     if (candidate.feasible != current.feasible) return candidate.feasible;
     if (!candidate.feasible) return false;
 
+    const int candidate_total = classic_route_horizon_total(candidate, infinity);
+    const int current_total = classic_route_horizon_total(current, infinity);
+    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.incoherent_push_cells != current.incoherent_push_cells) {
         return candidate.incoherent_push_cells < current.incoherent_push_cells;
     }
     if (candidate.vehicle_turns != current.vehicle_turns) {
         return candidate.vehicle_turns < current.vehicle_turns;
     }
-    const int candidate_total = classic_route_horizon_total(candidate, infinity);
-    const int current_total = classic_route_horizon_total(current, infinity);
-    if (candidate_total != current_total) return candidate_total < current_total;
     if (candidate.box_route_penalty != current.box_route_penalty) {
         return candidate.box_route_penalty < current.box_route_penalty;
     }
