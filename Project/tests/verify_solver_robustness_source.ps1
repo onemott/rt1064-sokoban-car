@@ -114,7 +114,8 @@ $cachedPathCopy = $source.IndexOf('SubtaskResult cached =', $costOnlyHit)
 if ($source -notmatch 'bool\s+classic_cost_valid;' -or
     $costOnlyHit -lt 0 -or $costOnlyReturn -lt 0 -or
     $cachedPathCopy -lt 0 -or $costOnlyReturn -ge $cachedPathCopy -or
-    $source -notmatch 'e\.classic_cost\s*=\s*score_classic_box_route\(\s*result,\s*start_pos,\s*target_pos\)') {
+    $source -notmatch
+    'e\.classic_cost\s*=\s*classic_assignment_vehicle_cost\(\s*score_vehicle_grid_distance\(result\.path\),\s*CLASSIC_INF_COST\)') {
     throw 'Classic cost-only cache hits still copy full paths or lack an exact cached route cost.'
 }
 if ($source -notmatch 'expanded_plan\.failed\(\)' -or

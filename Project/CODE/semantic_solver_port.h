@@ -289,6 +289,7 @@
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
 #define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
+#define CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS 1800U
 
 // Semantic ranking runs repeatedly during recognition and bomb replanning.
 // Keep one exact next action, then price the remaining assignment with the
@@ -522,6 +523,13 @@ public:
     bool last_subtask_classic_cost_hit;
     int last_subtask_classic_cost;
     bool last_execution_resource_exhausted;
+    bool classic_optional_search_budget_active;
+    bool classic_optional_search_budget_exhausted;
+    rt_tick_t classic_optional_search_budget_start_tick;
+    rt_tick_t classic_optional_search_budget_ticks;
+    rt_tick_t classic_optional_search_budget_consumed_ticks;
+    int* classic_relaxed_vehicle_work_cache;
+    bool classic_relaxed_vehicle_work_cache_ready;
 
     SemanticSolver(const char* map_str);
     ~SemanticSolver();
@@ -958,6 +966,10 @@ private:
     int score_classic_box_route_penalty(const SubtaskResult& res,
                                         point box_start,
                                         point target_pos) const;
+    int score_classic_box_route_incoherent_cells(
+        const SubtaskResult& res,
+        point box_start,
+        point target_pos) const;
     int score_classic_box_route(const SubtaskResult& res,
                                 point box_start,
                                 point target_pos) const;
@@ -988,6 +1000,8 @@ private:
     bool execute_bomb_route(const BombRouteSelection& route,
                             bool allow_observation_prefix = false,
                             bool* interrupted_for_observation = RT_NULL);
+    ResidualGainResult classic_try_bomb_route_completion_prefix(
+        const BombRouteSelection& route);
     /** Rejects a box route that would be delivered before its selected target. */
     void apply_box_target_entry_policy(SubtaskResult* res,
                                        point intended_target) const;
@@ -1372,12 +1386,14 @@ private:
 
     struct ClassicJointCost {
         bool feasible;
+        int incoherent_push_cells;
         int distance;
         int vehicle_turns;
         int box_route_penalty;
         int mixed_score;
         int first_box_index;
         int first_target_index;
+        int first_incoherent_push_cells;
         int first_distance;
         int first_vehicle_turns;
         int first_box_route_penalty;
@@ -1389,6 +1405,22 @@ private:
         uint16_t free_target_mask;
         point player_pos;
         ClassicJointCost cost;
+    };
+
+    struct ClassicBoundedMemoEntry {
+        uint16_t active_box_mask;
+        uint16_t free_target_mask;
+        point player_pos;
+        uint8_t remaining_depth;
+        ClassicJointCost cost;
+    };
+
+    struct ClassicCompletionPredictionMemoEntry {
+        uint16_t active_box_mask;
+        uint16_t occupied_target_mask;
+        point player_pos;
+        point box_positions[MAX_BOXES];
+        int remaining_vehicle_distance;
     };
 
     struct ClassicJointSearchResult {
@@ -1415,7 +1447,8 @@ private:
         int root_nt = 0,
         const int* root_cost = RT_NULL,
         int root_n = 0,
-        const int* root_assignment = RT_NULL);
+        const int* root_assignment = RT_NULL,
+        SimpleVector<ClassicBoundedMemoEntry>* memo = RT_NULL);
     bool classic_select_joint_route(const int* box_indices, int nb,
                                     const int* target_indices, int nt,
                                     ClassicJointSearchResult* selected);
@@ -1429,7 +1462,27 @@ private:
         const SubtaskResult& first_result,
         SimpleVector<Action>* execution_path,
         SimpleVector<point>* task_boundary_points,
-        int* batched_box_count);
+        int* batched_box_count,
+        bool record_stats = true);
+    bool classic_predict_full_completion_vehicle_distance(
+        int* vehicle_distance,
+        int exclusive_upper_bound = CLASSIC_INF_COST,
+        bool* bound_pruned = RT_NULL,
+        SimpleVector<ClassicCompletionPredictionMemoEntry>* memo = RT_NULL);
+    bool classic_relaxed_completion_vehicle_distance_lower_bound(
+        int* vehicle_distance_lower_bound);
+    bool classic_prepare_relaxed_vehicle_work_cache();
+    bool classic_optional_search_budget_expired() {
+        if (!classic_optional_search_budget_active) return false;
+        if (classic_optional_search_budget_ticks == 0 ||
+            (rt_tick_t)(rt_tick_get() -
+                        classic_optional_search_budget_start_tick) >=
+                classic_optional_search_budget_ticks) {
+            classic_optional_search_budget_exhausted = true;
+            return true;
+        }
+        return false;
+    }
 
     // Cost computation
     bool classic_decision_pair_allowed(int box_idx,
@@ -1441,6 +1494,13 @@ private:
                                                  const DecisionBombDelta& delta) const;
     int classic_compute_real_cost(int box_idx, int target_idx);
     SolverCostResult classic_compute_raw_cost(int box_idx, int target_idx);
+    void classic_build_relaxed_push_cost_matrix(
+        const int* box_indices,
+        int nb,
+        const int* target_indices,
+        int nt,
+        int stride,
+        int* cost) const;
     int classic_try_fast_cost(int box_idx, int target_idx);
     void classic_build_cost_matrix(int* cost, int* box_indices, int nb,
                                    int* target_indices, int nt);
@@ -1448,6 +1508,15 @@ private:
                                                 const int* target_indices, int nt,
                                                 int* total_cost,
                                                 bool* resource_exhausted = RT_NULL);
+    bool classic_opportunistic_completion_leaves_finite_assignment(
+        const point* simulated_box_pos,
+        const bool* simulated_box_active,
+        const bool* simulated_target_occupied,
+        int completed_box,
+        int completed_target,
+        point player_after_push,
+        int* remaining_assignment_cost,
+        const point* planned_bomb_wall = RT_NULL);
     bool classic_assignment_has_finite_solution_with_delta(const int* box_indices, int nb,
                                                            const int* target_indices, int nt,
                                                            const DecisionGraph& graph,

@@ -153,6 +153,23 @@ static void test_turns_first_route_ranking() {
     assert(box_route_cost_is_better(shorter_car_route, fewer_turns));
 }
 
+static void test_vehicle_distance_first_route_ranking() {
+    const BoxRouteCost shorter_with_more_turns = {4, 8, 3, 12};
+    const BoxRouteCost longer_with_fewer_turns = {4, 9, 0, 0};
+    assert(box_route_cost_vehicle_distance_first_is_better(
+        shorter_with_more_turns, longer_with_fewer_turns));
+    assert(!box_route_cost_vehicle_distance_first_is_better(
+        longer_with_fewer_turns, shorter_with_more_turns));
+
+    const BoxRouteCost equal_distance_fewer_turns = {5, 8, 1, 9};
+    assert(box_route_cost_vehicle_distance_first_is_better(
+        equal_distance_fewer_turns, shorter_with_more_turns));
+
+    const BoxRouteCost equal_distance_lower_penalty = {6, 8, 1, 2};
+    assert(box_route_cost_vehicle_distance_first_is_better(
+        equal_distance_lower_penalty, equal_distance_fewer_turns));
+}
+
 static void test_consumed_same_type_traversable() {
     const int box_type = 0;
     const TargetEntryCell selected = {9, 9};
@@ -286,6 +303,7 @@ int main() {
     test_typed_target_entry_policy();
     test_registry_order_independence();
     test_turns_first_route_ranking();
+    test_vehicle_distance_first_route_ranking();
     test_consumed_same_type_traversable();
     test_later_box_can_cross_target_consumed_by_earlier_task();
     test_push_sequence_preserves_typed_and_classic_entry_rules();

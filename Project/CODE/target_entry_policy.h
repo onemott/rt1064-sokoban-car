@@ -114,6 +114,22 @@ inline bool box_route_cost_turns_first_is_better(BoxRouteCost candidate,
     return candidate.box_push_distance < incumbent.box_push_distance;
 }
 
+/** Ranks Classic routes by total car travel, then equal-distance quality. */
+inline bool box_route_cost_vehicle_distance_first_is_better(
+    BoxRouteCost candidate,
+    BoxRouteCost incumbent) {
+    if (candidate.car_grid_distance != incumbent.car_grid_distance) {
+        return candidate.car_grid_distance < incumbent.car_grid_distance;
+    }
+    if (candidate.direction_changes != incumbent.direction_changes) {
+        return candidate.direction_changes < incumbent.direction_changes;
+    }
+    if (candidate.box_direction_penalty != incumbent.box_direction_penalty) {
+        return candidate.box_direction_penalty < incumbent.box_direction_penalty;
+    }
+    return candidate.box_push_distance < incumbent.box_push_distance;
+}
+
 /** Sorts target states canonically by type, coordinate, and availability. */
 inline void target_entry_sort_targets(TargetEntryTarget* targets, int target_count) {
     if (!targets || target_count <= 1) return;

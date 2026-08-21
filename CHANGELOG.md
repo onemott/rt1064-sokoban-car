@@ -1,4 +1,64 @@
 # Changelog
+## Classic 完整车辆路程优先与通用中转交换 - 2026-08-21
+
+### Changed
+
+- Classic 完成路线、Hungarian 后任务顺序、有界后缀和 progress-prefix 统一以
+  `score_vehicle_grid_distance()` 的实际车辆格距为首要代价；转向、箱体路线形态和
+  稳定顺序只用于等距决胜，不再允许用少转向换取更长车程。
+- 完整路线比较不再设置活动箱数量门槛。每个活动箱均覆盖当前配对首推段、四向
+  blocker-release 候选和四个方向连续可推段上的全部安全非目标端点，支持 8 箱及其他
+  合法箱数，不依赖地图身份、固定坐标、对象顺序或期望路径。
+- 候选先按墙体感知的车辆路程下界排序；下界覆盖箱体必需推动、支撑位换向、支撑位间
+  绕墙车程和箱-目标/任务转移 Hungarian 耦合代价。完整预测器随后复用正式 Classic 的
+  exact/bounded 选择、真实 A* 和直线任务批处理，逐项累加车辆格距直至全部箱完成。
+- 使用确定性 first verified improvement：完整预测候选后，以 `candidate_total + 1` 为排他
+  上界验证原始 baseline；仅当 baseline 被形式下界剪除或完整求得且严格更长时执行。
+  可执行匹配已经覆盖全部活动箱时也视为存在 baseline，不再因 bounded joint 未选中而跳过
+  严格比较；只有匹配确实不完整时保留解锁恢复语义。
+- 完整比较共享 1800ms 可选计算预算；预算在搜索热循环协作终止，超时整批放弃。选中
+  前缀在预算内重新 A* 构建，并核对箱/车终点、车辆格距、转向、箱体代价与 mixed score
+  后才进入统一执行链。正式源码不含 `[CPFX-DIAG]` 临时输出，源码门禁阻止其回流。
+
+### Performance And Verification
+
+- 同一新版 `maps.h`、同一板、COM12/115200、blast radius 1，对照纯 `069d52c`
+  和最终固件固定 Classic index `0..12,24..28`。最终 18/18 完成、0 active；17 张
+  可直接比较图总车辆格距 `2111 -> 1893`，净减 218 格。14 张缩短、3 张回退：
+  `map_38 +10`、`map_42 +1`、`map_43 +1`；`map_m3` 基线 15 秒未结束，最终
+  `2979ms / 126格` 完成。
+- 新 `map_30` 从 `3201ms / 120格 / 56 moves` 降为
+  `1587ms / 48格 / 20 moves`。首个中转为 `(6,4)->(8,4)`，第 3 步完成
+  `(8,3)->(9,3)`，随后中转箱完成到 `(8,7)`；8 条箱轨迹均连续，没有反推、
+  回访已占目标、多箱同时变化、斜向 PUSH、车箱重叠或车辆路径断裂。
+- Classic 18 图最大耗时 `map_35=4879ms`；额外三次为 4884/4330/4328ms。另有
+  `map_36=3277ms`、`map_37=3072ms`、`map_38=3068ms`、`map_39=4015ms` 超过 3 秒；
+  均低于 5 秒硬上限，但 map_35 余量有限。map_m0 批量捕获曾丢失一条串口长行，审计
+  正确拒绝；单图重抓完整 68 帧后无违规。
+- Bomb index 13：`1924ms / 128格 / 0 active`，1 次合法爆炸，无 replay 违规。
+  Semantic index 14：`1851ms / 163格 / 0 active`，路径哈希保持
+  `0EE8CEF9...A61B6585`；保留既有 3 条观察端点 replay 审计告警，本次 Classic
+  调度改动未修改识别链。
+- 20/20 C++ host tests、13 项相关源码门禁、typed/unresolved target-entry 检查和
+  `git diff --check` 通过。ARMCLANG V6.24 全量构建 `Code=670016 RO-data=41740
+  RW-data=1632 ZI-data=14448868`，0 error / 0 warning，AXF SHA-256=
+  `B07387AD3BB8A22A19B891870FA850A9A06D675A4E9891ABD64C6FF2C903E622`；下载包含
+  `Erase Done / Programming Done / Application running / Flash Load finished`。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：所有新比较器中的车辆格距、转向和箱体代价物理意义一致；未修改
+  任何数值参数或惩罚系数。
+- [x] helper 选档正确：未修改运动 profile、bucket、方向 helper 或虚拟车头映射。
+- [x] global 残留：复用的可选预算状态在 Classic 入口重置，RAII scope 所有出口停表；
+  模拟状态和缓存视图均由事务/guard 回滚，无新增跨任务 global。
+- [x] 流程/结构 5 路对称：baseline/candidate 使用同一完整预测器；joint 或完整匹配均走
+  同一严格比较，只有不完整匹配进入恢复；选中前缀统一重建、
+  校验并进入 `execute_plan_step_by_step()` 链；Classic/Semantic/Bomb 执行器未分叉。
+
+完整证据见
+`docs/实验日志/20260821/classic-complete-vehicle-distance-progress-prefix.md`。
+
 ## Classic 可执行路径转折优先与模式隔离 - 2026-08-19
 
 ### Changed
