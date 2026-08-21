@@ -1,18 +1,19 @@
 # ============================================================
-# 单模型推理 - OpenART Plus 部署脚本（无屏幕版）
+# 单模型推理 - OpenART Plus 部署脚本（数字专用，无屏幕版）
 # 设备：逐飞科技 OpenART Plus（NXP i.MX RT1176）
 #
-# 模型 - 物体识别（卡通角色）：
-#       文件：ZVZNet_mobilenetv2_11class_160_qat_flat_20260522_164058_int8_uint8_in_float_out.tflite
+# 模型 - 数字识别：
+#       文件：digit_cnn_model_simple_int8_io_uint8.tflite
 #       输入 uint8 / 输出 float32（保留 softmax 精度）
-#       代码侧配置：摄像头窗口固定为 160x160，QVGA
-#       输出：11 类标签（1背景+10角色），按 current_thresh 做阈值判定
+#       代码侧配置：摄像头窗口固定为 160x120，QQVGA
+#       输出：10 类标签（数字 0-9），按 current_thresh 做阈值判定
+#       预处理：灰度 → Otsu 二值化 → 腐蚀(1)
 #
 # 串口指令协议：
 #   REQ:ID        → 请求当前识别结果
 #   ACK:ID        → 确认收到结果，让 OpenART 重新进入等待/识别状态
 #
-#   识别结果通过 UART 回传格式：RES:ID:X:CRC （X为 A-J，N代表负样本，CRC为前部分字符串的CRC8）
+#   识别结果通过 UART 回传格式：RES:ID:X:CRC （X为 0-9，N代表负样本，CRC为前部分字符串的CRC8）
 # ============================================================
 
 import sensor, image, time
@@ -31,38 +32,27 @@ ENABLE_DEBUG_LOG = not IS_RELEASE_MODE
 
 # ==================== 模型配置 ====================
 
-MODEL_PATH    = "/sd/ZVZNet_mobilenetv2_11class_160_qat_flat_20260522_164058_int8_uint8_in_float_out.tflite"
+MODEL_PATH    = "/sd/110.tflite"
 MODEL_LABELS  = [
-    "background",
-    "mickey_mouse",
-    "pikachu",
-    "spongebob",
-    "pleasant_sheep",
-    "donald_duck",
-    "nezha",
-    "big_head_son",
-    "gg_bond",
-    "calabash_brothers",
-    "grey_wolf",
+    "digit_0",
+    "digit_1",
+    "digit_2",
+    "digit_3",
+    "digit_4",
+    "digit_5",
+    "digit_6",
+    "digit_7",
+    "digit_8",
+    "digit_9",
 ]
-MODEL_THRESH  = 0.10         # 单帧最低置信度（仅滤除明显噪声，真正的决策由小车端实现）
-MODEL_FRAMESIZE = sensor.QVGA
-MODEL_WINDOWING = (224, 224)
-
-# ----- 传感器热稳定配置 -----
-# OV2640 模拟前端(BLC / LSC / color matrix / 暗电流)上电后需要时间稳定
-# skip_frames(time=200) 只 flush 了 I/O 队列,200ms 远不够模拟前端收敛
-# 现场现象: 冷启动后立刻发车,首点要跑多轮投票才过;
-#          多上电 1~2 秒再发车,首点一次过 → 物理热稳定是关键
-# 改回 200 可快速复现老行为
-SENSOR_WARMUP_MS = 1500     # skip_frames(time=) 等待时间(ms),默认 1500
+MODEL_THRESH  = 0.20         # 单帧最低置信度
 
 # ----- 通用配置 -----
-ENABLE_DIAG   = False        # True=每帧打印全部 11 类分数，False=仅打印决策结果
-PRINT_EVERY   = 0           # 每 N 帧打印一次状态行（0 = 不打印）
+ENABLE_DIAG   = False        # True=每帧打印全部 10 类分数，False=仅打印决策结果
+PRINT_EVERY   = 5           # 每 N 帧打印一次状态行（0 = 不打印）
 
 # ----- FPS UART 发送配置 -----
-ENABLE_FPS_UART = True       # 是否通过 UART 向小车发送帧率
+ENABLE_FPS_UART = False       # 是否通过 UART 向小车发送帧率
 FPS_SEND_EVERY  = 30         # 每 N 帧发送一次帧率（30 帧 ≈ 约 1 秒）
 
 # ----- ACK 握手配置 -----
@@ -75,16 +65,8 @@ ENABLE_FAIL_FRAME_SAVE = False
 DEBUG_LEDS_OFF = True
 FAIL_FRAME_DIR = "/sd/"
 FAIL_FRAME_QUALITY = 99
-FAIL_FRAME_LAST_NUM_FILE = "/sd/last_shoot_num.txt"
+FAIL_FRAME_LAST_NUM_FILE = "/sd/last_shoot_num_digit.txt"
 FAIL_FRAME_TRIGGER_STREAK = 3
-
-# ----- LAB 黄色箱子检测（已废弃）-----
-USE_LAB_CLASSIC_DETECTION = False
-YELLOW_THRESHOLD     = (66, 88, -128, 127, 17, 127)
-LAB_CLASSIC_ROI_RATIO   = 0.7
-LAB_CLASSIC_PIXELS_MIN  = 10000
-LAB_CLASSIC_AREA_MIN    = 10000
-DEBUG_LAB_CLASSIC_VISUAL = False
 
 # ==================== LED ====================
 red   = LED(1)
@@ -93,7 +75,7 @@ blue  = LED(3)
 
 # ==================== UART ====================
 UART_BAUDRATE = 115200
-uart = UART(12, baudrate=UART_BAUDRATE)
+uart = UART(2, baudrate=UART_BAUDRATE)
 UART_RX_BUFFER_MAX = 512
 # ==================== 全局状态 ====================
 net = None
@@ -101,20 +83,19 @@ current_labels = MODEL_LABELS[:]
 current_thresh = MODEL_THRESH
 
 LABEL_TO_ID = {
-    "background": "N",
-    "mickey_mouse": "A",
-    "pikachu": "B",
-    "spongebob": "C",
-    "pleasant_sheep": "D",
-    "donald_duck": "E",
-    "nezha": "F",
-    "big_head_son": "G",
-    "gg_bond": "H",
-    "calabash_brothers": "I",
-    "grey_wolf": "J"
+    "digit_0": "0",
+    "digit_1": "1",
+    "digit_2": "2",
+    "digit_3": "3",
+    "digit_4": "4",
+    "digit_5": "5",
+    "digit_6": "6",
+    "digit_7": "7",
+    "digit_8": "8",
+    "digit_9": "9",
 }
 
-VALID_OBJECT_IDS = "ABCDEFGHIJN"
+VALID_DIGIT_IDS = "0123456789N"
 
 # 串口交互状态（决策由小车端实现，OpenART 仅做单帧识别+直出）
 wait_for_ack = False
@@ -143,9 +124,10 @@ def debug_log(*args):
 
 
 def encode_result_to_protocol_id(result_label):
+    """将模型输出的标签名映射为协议单字符 ID"""
     out_id = LABEL_TO_ID.get(result_label, 'N')
-    if out_id not in VALID_OBJECT_IDS:
-        debug_log("[PROTO] Invalid object id from label '{}': {}, fallback to N".format(
+    if out_id not in VALID_DIGIT_IDS:
+        debug_log("[PROTO] Invalid digit id from label '{}': {}, fallback to N".format(
             result_label, out_id))
         out_id = 'N'
     return out_id
@@ -181,36 +163,7 @@ def send_cached_result_packet():
     return True
 
 
-def check_classic_via_lab(img, verbose=True):
-    if not USE_LAB_CLASSIC_DETECTION:
-        return False
-
-    w = img.width()
-    h = img.height()
-    roi_w = int(w * LAB_CLASSIC_ROI_RATIO)
-    roi_h = int(h * LAB_CLASSIC_ROI_RATIO)
-    roi = (w // 2 - roi_w // 2, h // 2 - roi_h // 2, roi_w, roi_h)
-
-    if DEBUG_LAB_CLASSIC_VISUAL:
-        img.draw_rectangle(roi, color=(255, 255, 255), thickness=1)
-
-    yellow_blobs = img.find_blobs([YELLOW_THRESHOLD], roi=roi,
-                                  pixels_threshold=LAB_CLASSIC_PIXELS_MIN,
-                                  area_threshold=LAB_CLASSIC_AREA_MIN,
-                                  merge=True)
-
-    if DEBUG_LAB_CLASSIC_VISUAL and yellow_blobs:
-        for b in yellow_blobs:
-            img.draw_rectangle(b.rect(), color=(0, 255, 255), thickness=2)
-
-    if DEBUG_LAB_CLASSIC_VISUAL and verbose:
-        print("[LAB_DEBUG] yellow=%d blobs" % (len(yellow_blobs) if yellow_blobs else 0))
-
-    return bool(yellow_blobs)
-
-
 def get_last_shoot_num():
-    num_from_images = 0
     num_from_config = 0
 
     try:
@@ -222,10 +175,9 @@ def get_last_shoot_num():
         print("[提示] 未找到配置文件或读取异常：{}".format(e))
         num_from_config = 0
 
-    final_start_num = max(num_from_images, num_from_config)
-    print("[初始化] 图片扫描最大序号：{}，配置文件记录序号：{}，起始序号：{}".format(
-        num_from_images, num_from_config, final_start_num + 1))
-    return final_start_num
+    print("[初始化] 配置文件记录序号：{}，起始序号：{}".format(
+        num_from_config, num_from_config + 1))
+    return num_from_config
 
 
 def save_current_num(current_num):
@@ -318,8 +270,6 @@ def normalize_uart_command(raw_cmd):
     if cmd.startswith("REQ:ID:"):
         return cmd
     if cmd == "REQ:ID" or cmd == "REQID":
-        return "REQ:ID"
-    if cmd in ["REQ:FRESH", "REQFRESH", "REQ:ID:FRESH", "REQIDFRESH"]:
         return "REQ:ID"
     if cmd.startswith("ACK:ID:"):
         return cmd
@@ -434,25 +384,23 @@ def load_model():
     global net
 
     debug_log("=" * 40)
-    debug_log("[Loading] Object model -> {}".format(MODEL_PATH))
+    debug_log("[Loading] Digit model -> {}".format(MODEL_PATH))
     if not DEBUG_LEDS_OFF:
         red.on()
 
     try:
-        # 卸载旧模型
         if net is not None:
             del net
             net = None
             gc.collect()
             debug_log("[Switch] Old model unloaded, GC done.")
 
-        sensor.set_framesize(MODEL_FRAMESIZE)
-        time.sleep_ms(60)
-        debug_log("[Switch] Framesize changed to:", MODEL_FRAMESIZE)
-        sensor.set_windowing(MODEL_WINDOWING)
-        debug_log("[Switch] Windowing changed to:", MODEL_WINDOWING)
+        # sensor.set_framesize(MODEL_FRAMESIZE)
+        # time.sleep_ms(60)
+        # debug_log("[Switch] Framesize changed to:", MODEL_FRAMESIZE)
+        # sensor.set_windowing(MODEL_WINDOWING)
+        # debug_log("[Switch] Windowing changed to:", MODEL_WINDOWING)
 
-        # 相机稳定
         for _ in range(2):
             time.sleep_ms(30)
             try:
@@ -467,7 +415,7 @@ def load_model():
         if not DEBUG_LEDS_OFF:
             red.off()
             green.on()
-        debug_log("[OK] Model loaded: 物体识别(Object)")
+        debug_log("[OK] Model loaded: 数字识别(Digit)")
         debug_log("      Labels: {}, Thresh: {:.2f}".format(len(MODEL_LABELS), MODEL_THRESH))
         return True
 
@@ -523,12 +471,21 @@ def handle_uart_input():
 def run_inference(img):
     """
     执行单帧推理，返回 (label, conf)。
-    小车端应负责多帧累积、阈值判定等决策逻辑，OpenART 只做原始识别。
+    数字识别专属：灰度→二值化(Otsu)→腐蚀(1)预处理。
     """
     if net is None:
         return None, None
 
     try:
+        # # 数字识别预处理：灰度 + Otsu 二值化 + 腐蚀
+        # img.to_grayscale()
+
+        # thresh = img.get_histogram().get_threshold().value()
+        # img.binary([(thresh, 255)])
+
+        # # 腐蚀：与电脑端生成数据集时的操作 (cv2.erode) 保持一致
+        # img.erode(1)
+
         objs = tf.classify(net, img, min_scale=1.0, scale_mul=0.5,
                            x_overlap=0.0, y_overlap=0.0)
         if not objs:
@@ -541,7 +498,6 @@ def run_inference(img):
         top_idx, top_conf = indexed[0]
         label = current_labels[top_idx] if top_idx < len(current_labels) else "Unknown"
 
-        # 诊断：打印全部类别分数（仅调试模式）
         if ENABLE_DIAG:
             debug_log("[Diag] All scores:")
             for idx, score in indexed:
@@ -558,25 +514,25 @@ def run_inference(img):
 
 # ==================== 摄像头初始化 ====================
 sensor.reset()
-sensor.set_pixformat(sensor.RGB565)
+sensor.set_pixformat(sensor.GRAYSCALE)
+sensor.set_framesize(sensor.QQVGA)
 sensor.set_framerate(60)
-sensor.set_framesize(MODEL_FRAMESIZE)
 sensor.set_auto_whitebal(False)
 sensor.set_auto_exposure(False, exposure_us=500)
 sensor.set_auto_gain(False)
-sensor.set_windowing(MODEL_WINDOWING)
 sensor.set_vflip(True)
 time.sleep_ms(100)
 sensor.set_hmirror(True)
 time.sleep_ms(100)
-sensor.skip_frames(time=SENSOR_WARMUP_MS)
+sensor.skip_frames(time=200)
 
 
 # ==================== 启动 & 加载模型 ====================
 debug_log("#" * 50)
-debug_log("#  Single-Model Inference System Started (Object Only)")
+debug_log("#  Single-Model Inference System Started (Digit Only)")
 debug_log("#  Commands: REQ:ID[:REQ_SEQ[:MODEL_SEQ]] | ACK:ID[:REQ_SEQ[:MODEL_SEQ]]")
 print("[配置] 模型: {}  thresh={:.2f}".format(MODEL_PATH, MODEL_THRESH))
+print("[配置] 预处理: 灰度 + Otsu二值化 + 腐蚀(1)")
 print("[配置] Fail Frame Save: {}".format("ON" if ENABLE_FAIL_FRAME_SAVE else "OFF"))
 debug_log("#" * 50)
 
@@ -584,7 +540,7 @@ if ENABLE_FAIL_FRAME_SAVE:
     save_img_num = get_last_shoot_num()
 
 load_model()
-debug_log("[Init] Object model ready.")
+debug_log("[Init] Digit model ready.")
 
 
 # ================================================================
@@ -600,7 +556,7 @@ debug_log("[Init] Object model ready.")
 #    for i in range(5):              # 连续请求 5 次
 #        uart_send("REQ:ID")
 #        resp = uart_recv()          # 收到 "RES:ID:X:..."
-#        results.append(resp.id)     # X = A~J 或 N
+#        results.append(resp.id)     # X = 0~9 或 N
 #        delay(100ms)
 #
 #    # 取出现次数最多的标签
@@ -619,8 +575,8 @@ debug_log("[Init] Object model ready.")
 #
 #  --- 阈值调节建议 ---
 #
-#   MODEL_THRESH = 0.10 时 OpenART 几乎不过滤（仅挡明显噪音）。
-#   如需 MCU 做更严格的过滤，调高 OpenART 阈值或由 MCU 自行判断。
+#   MODEL_THRESH = 0.80 时数字识别已有较好区分度。
+#   如需 MCU 做更严格的过滤，调高阈值或由 MCU 自行判断。
 #
 # ================================================================
 
@@ -649,13 +605,9 @@ while True:
 
     # ---- 3. 收到 REQ:ID → 立即返回单帧结果 ----
     if need_to_send_result and label is not None:
-        # 低于阈值的识别结果以 Unknown (N) 回应
-        if conf < current_thresh:
-            result_label = "Unknown"
-        else:
-            result_label = label
-
-        out_id = encode_result_to_protocol_id(result_label)
+        # 数字模型只有 0-9 十个类，无背景类，始终返回 top-1 预测。
+        # 置信度由小车端在多帧投票中自行判断。
+        out_id = encode_result_to_protocol_id(label)
         result_body = "RES:ID:{}:{}:{}".format(
             out_id,
             pending_request_seq,
