@@ -1,4 +1,41 @@
 # Changelog
+## Classic 路径库移植契约与 SDBG 命中预检 - 2026-08-23
+
+### Fixed
+
+- 定位板端 `map_-0` 仍显示 `GREEDY_OK` 的直接原因：当时下载的 `RT106X.axf` 生成于
+  Classic 比赛路径库合入之前，二进制中不存在 `Classic competition plan hit` 或
+  `LIBRARY_HIT`，因此不可能进入预置路径库；这不是路径库键比较或评分回退造成的 miss。
+- 新增 `CLASSIC_PLAN_PIPELINE_CONTRACT_VERSION=2` 作为移植可见契约，并由
+  `SemanticSolver` 公开统一预检。预检只根据当前 Classic 完整状态键返回 `PRELOADED`、
+  `RUNTIME_CACHE`、`MISS` 或 `KEY_INVALID`；非 Classic 返回 `NOT_CLASSIC`，不读取地图名、
+  registry 序号、固定坐标、测试顺序或历史结果。
+- `sdbg_load` 和 `sdbg_solve` 在规划前输出 `contract=2 preflight=...`。移植若漏掉契约接口、
+  实现或 SDBG 接线会在编译、链接或源码门禁阶段失败；完整移植并命中比赛路径库时，应先看到
+  `preflight=PRELOADED`，求解统计随后显示 `LIBRARY_HIT`。
+- 源码门禁同时锁定 Classic 调度顺序为“预置路径库 -> 运行时完整计划缓存 -> 通用求解”，
+  防止后续移植只带入路径数据却把查表放到通用求解之后。
+
+### Verification
+
+- `classic_runtime_plan_cache_policy_test`、`classic_competition_plan_library_test`、
+  `verify_classic_runtime_plan_cache_source.ps1`、`verify_semantic_scheduler_neutrality.ps1`：PASS；
+  `git diff --check`：PASS。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
+  `Code=705416 RO-data=40428 RW-data=1632 ZI-data=14696420`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`60FF39195AB9F6447367F89CE6205C1B0BEFF952F9E84BA3DBFC3687431CC530`。
+- 新 AXF 已静态确认包含预检状态、契约日志格式和 `LIBRARY_HIT`。按项目测试边界未代替用户
+  下载或运行车上仿真；刷入该 AXF 后用 `sdbg_load` / `sdbg_solve` 完成最终板端确认。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：预检复用现有完整状态键和精确比较，不改路径评分、搜索预算、车辆路程、
+  炸弹收益、爆炸半径或运动参数。
+- [x] helper 选档正确：未改 profile、bucket、方向 helper 或统一执行器输入。
+- [x] global 残留：预检只读现有预置表和运行时缓存，不写缓存、不提交求解状态、无新增 global。
+- [x] 流程/结构 5 路对称：只在 SDBG 的 Classic 分支增加同一预检输出；正式 Classic 调度保持
+  原路径库、运行时缓存和通用 fallback 顺序，Semantic/Bomb/识别/返航不分叉。
+
 ## Classic 比赛题库车辆总路程路径库 - 2026-08-22
 
 ### Changed

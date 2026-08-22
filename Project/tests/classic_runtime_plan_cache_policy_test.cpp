@@ -135,6 +135,8 @@ void test_uniform_storage_bounds() {
 }  // namespace
 
 int main() {
+    expect(CLASSIC_PLAN_PIPELINE_CONTRACT_VERSION == 2u,
+           "Classic plan pipeline contract version is migration-visible");
     test_object_order_is_canonical();
     test_player_position_is_part_of_the_exact_key();
     test_every_path_legality_input_is_part_of_the_key();

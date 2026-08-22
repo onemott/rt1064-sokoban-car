@@ -859,6 +859,12 @@ static bool dbg_parse_and_snapshot(int map_idx)
     solver->dry_run_mode_override = solver->game_mode;
     solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
 
+    if (solver->game_mode == GAME_MODE_CLASSIC) {
+        rt_kprintf("[SDBG] Classic plan pipeline: contract=%u preflight=%s\n",
+                   (unsigned int)solver->classic_plan_pipeline_contract_version(),
+                   solver->classic_plan_pipeline_preflight());
+    }
+
     dbg_save_snapshot(solver);
 
     solver->~SemanticSolver();
@@ -887,6 +893,12 @@ static void dbg_solve_thread_entry(void* param)
     solver->dry_run = true;
     solver->dry_run_mode_override = solver->game_mode;
     solver->debug_stats = true;  /* sdbg 专用：打印 subtask 统计到串口 */
+
+    if (solver->game_mode == GAME_MODE_CLASSIC) {
+        rt_kprintf("[SDBG] Classic plan pipeline: contract=%u preflight=%s\n",
+                   (unsigned int)solver->classic_plan_pipeline_contract_version(),
+                   solver->classic_plan_pipeline_preflight());
+    }
 
     /* Save snapshot (in case user did not sdbg_load first) */
     dbg_save_snapshot(solver);

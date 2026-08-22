@@ -4,9 +4,11 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $sourcePath = Join-Path $root 'Project\CODE\semantic_solver_port.cpp'
 $headerPath = Join-Path $root 'Project\CODE\semantic_solver_port.h'
 $policyPath = Join-Path $root 'Project\CODE\classic_runtime_plan_cache_policy.h'
+$debugPath = Join-Path $root 'Project\CODE\solver_debug.cpp'
 $source = Get-Content -Raw -LiteralPath $sourcePath
 $header = Get-Content -Raw -LiteralPath $headerPath
 $policy = Get-Content -Raw -LiteralPath $policyPath
+$debugSource = Get-Content -Raw -LiteralPath $debugPath
 
 if ($source -notmatch '#include\s+"classic_runtime_plan_cache_policy\.h"' -or
     $source -notmatch 'ClassicRuntimePlanCacheEntry' -or
@@ -70,6 +72,28 @@ if ($header -notmatch 'classic_runtime_plan_recording' -or
     $header -notmatch 'SimpleVector<Action>\s+classic_runtime_plan_record_actions' -or
     $header -notmatch 'classic_runtime_plan_record_chunks') {
     throw 'Per-solver plan recording state is missing.'
+}
+if ($policy -notmatch 'CLASSIC_PLAN_PIPELINE_CONTRACT_VERSION\s+2u' -or
+    $header -notmatch 'classic_plan_pipeline_contract_version\(\)\s+const' -or
+    $header -notmatch 'classic_plan_pipeline_preflight\(\)\s+const' -or
+    $source -notmatch 'classic_plan_pipeline_contract_version\(\)\s+const' -or
+    $source -notmatch 'classic_plan_pipeline_preflight\(\)\s+const' -or
+    $debugSource -notmatch 'Classic plan pipeline: contract=%u preflight=%s' -or
+    $debugSource -notmatch 'classic_plan_pipeline_contract_version\(\)' -or
+    $debugSource -notmatch 'classic_plan_pipeline_preflight\(\)') {
+    throw 'Classic plan migration contract is not linked into SDBG preflight.'
+}
+
+$phaseStart = $source.IndexOf('bool SemanticSolver::classic_solve_phase2()')
+$libraryDispatch = $source.IndexOf(
+    'classic_try_competition_plan_library(runtime_plan_key)', $phaseStart)
+$cacheDispatch = $source.IndexOf(
+    'classic_runtime_plan_try_replay(runtime_plan_key)', $phaseStart)
+$genericDispatch = $source.IndexOf('solved = classic_solve_greedy()', $phaseStart)
+if ($phaseStart -lt 0 -or $libraryDispatch -lt $phaseStart -or
+    $cacheDispatch -le $libraryDispatch -or
+    $genericDispatch -le $cacheDispatch) {
+    throw 'Classic dispatch must try preloaded plans, then runtime cache, then generic solve.'
 }
 
 Write-Output 'CLASSIC-RUNTIME-PLAN-CACHE GREEN: exact car-aware full plans record after success, validate before replay, and fall back generically on misses'

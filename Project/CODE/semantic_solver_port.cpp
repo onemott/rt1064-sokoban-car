@@ -5557,6 +5557,31 @@ bool SemanticSolver::classic_runtime_plan_build_key(
     return true;
 }
 
+uint32_t SemanticSolver::classic_plan_pipeline_contract_version() const {
+    return CLASSIC_PLAN_PIPELINE_CONTRACT_VERSION;
+}
+
+const char* SemanticSolver::classic_plan_pipeline_preflight() const {
+    if (game_mode != GAME_MODE_CLASSIC) return "NOT_CLASSIC";
+
+    ClassicRuntimePlanKey key;
+    if (!classic_runtime_plan_build_key(&key)) return "KEY_INVALID";
+    if (classic_competition_plan_library_lookup(key) != RT_NULL) {
+        return "PRELOADED";
+    }
+
+    const uint32_t key_hash = classic_runtime_plan_key_hash(key);
+    for (int i = 0; i < CLASSIC_RUNTIME_PLAN_CACHE_CAPACITY; ++i) {
+        const ClassicRuntimePlanCacheEntry& entry =
+            classic_runtime_plan_cache[i];
+        if (entry.valid && entry.key_hash == key_hash &&
+            classic_runtime_plan_key_equal(entry.key, key)) {
+            return "RUNTIME_CACHE";
+        }
+    }
+    return "MISS";
+}
+
 void SemanticSolver::classic_runtime_plan_begin_recording(
     const ClassicRuntimePlanKey& key) {
     classic_runtime_plan_record_key = key;

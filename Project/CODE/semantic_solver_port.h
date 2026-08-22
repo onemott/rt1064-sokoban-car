@@ -557,6 +557,8 @@ public:
     void set_path_capture(SimpleVector<point>* capture);
     void set_replay_capture(SolverReplayCaptureFn capture_fn, void* user_ctx);
     void notify_id(char id); // Callback for WiFi/UART
+    uint32_t classic_plan_pipeline_contract_version() const;
+    const char* classic_plan_pipeline_preflight() const;
     uint32_t planning_transaction_overflow_count() const {
         return planning_state_transaction.overflow_count();
     }
