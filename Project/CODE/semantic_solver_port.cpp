@@ -1,4 +1,5 @@
 #include "semantic_solver_port.h"
+#include "classic_runtime_plan_cache_policy.h"
 #include "semantic_turn_route_field.h"
 #include "any_angle_route_policy.h"
 #include "classic_route_policy.h"
@@ -14,6 +15,23 @@
 #include "subtask_search_bound_policy.h"
 #include "target_entry_policy.h"
 #include "task_spanning_execution.h"
+
+struct ClassicRuntimePlanCacheEntry {
+    bool valid;
+    uint32_t key_hash;
+    ClassicRuntimePlanKey key;
+    uint32_t vehicle_distance;
+    uint16_t action_count;
+    uint16_t boundary_count;
+    uint16_t chunk_count;
+    Action actions[CLASSIC_RUNTIME_PLAN_MAX_ACTIONS];
+    point boundaries[CLASSIC_RUNTIME_PLAN_MAX_BOUNDARIES];
+    ClassicRuntimePlanChunk chunks[CLASSIC_RUNTIME_PLAN_MAX_CHUNKS];
+};
+
+AT_SDRAM_SECTION(static ClassicRuntimePlanCacheEntry
+    classic_runtime_plan_cache[CLASSIC_RUNTIME_PLAN_CACHE_CAPACITY]);
+static int classic_runtime_plan_cache_next = 0;
 
 static int target_entry_box_type_from_ids(char real_id, char declared_id) {
     const char id = (real_id >= 'A' && real_id <= 'J')
@@ -3067,6 +3085,9 @@ SemanticSolver::SemanticSolver(const char* map_str) {
     path_capture = NULL;
     replay_capture_fn = NULL;
     replay_capture_ctx = NULL;
+    classic_runtime_plan_key_clear(&classic_runtime_plan_record_key);
+    classic_runtime_plan_recording = false;
+    classic_runtime_plan_record_failed = false;
     last_plan_player_moves = 0;
     last_plan_player_turns = 0;
     last_plan_push_count = 0;
@@ -5581,6 +5602,592 @@ static bool s_enable_subtask_direct_l_rewrite = true;
 static bool s_compare_box_route_costs = false;
 static bool s_use_vehicle_box_route_cost = true;
 static bool s_preid_dependency_priority = false;
+
+
+bool SemanticSolver::classic_runtime_plan_build_key(
+    ClassicRuntimePlanKey* key) const {
+    if (key == RT_NULL || grid == RT_NULL ||
+        rows <= 0 || rows > CLASSIC_RUNTIME_PLAN_MAX_ROWS ||
+        cols <= 0 || cols > CLASSIC_RUNTIME_PLAN_MAX_COLS ||
+        box_count < 0 || box_count > CLASSIC_RUNTIME_PLAN_MAX_OBJECTS ||
+        target_count < 0 || target_count > CLASSIC_RUNTIME_PLAN_MAX_OBJECTS ||
+        bomb_count < 0 || bomb_count > CLASSIC_RUNTIME_PLAN_MAX_OBJECTS) {
+        return false;
+    }
+
+    classic_runtime_plan_key_clear(key);
+    key->format_version = CLASSIC_RUNTIME_PLAN_FORMAT_VERSION;
+    uint32_t rule_signature = 2166136261u;
+    rule_signature = classic_runtime_plan_hash_u32(
+        rule_signature, (uint32_t)BOMB_BLAST_RADIUS);
+    rule_signature = classic_runtime_plan_hash_u32(
+        rule_signature, (uint32_t)DIAGONAL_MOVE_ENABLED);
+    rule_signature = classic_runtime_plan_hash_u32(
+        rule_signature, s_enable_subtask_direct_l_rewrite ? 1u : 0u);
+    key->rule_signature = rule_signature;
+    key->rows = (uint8_t)rows;
+    key->cols = (uint8_t)cols;
+    key->mode = (uint8_t)game_mode;
+    key->player_heading = (uint8_t)player_heading;
+    key->player = player;
+    if (!classic_runtime_plan_key_point_valid(*key, player)) return false;
+
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            if (!classic_runtime_plan_key_set_wall(
+                    key, r, c, grid[r][c] == '#')) {
+                return false;
+            }
+        }
+    }
+    for (int i = 0; i < box_count; ++i) {
+        if (!classic_runtime_plan_key_add_box(
+                key, boxes[i].pos, boxes[i].active)) {
+            return false;
+        }
+    }
+    for (int i = 0; i < target_count; ++i) {
+        if (!classic_runtime_plan_key_add_target(
+                key, targets[i].pos, classic_target_occupied[i])) {
+            return false;
+        }
+    }
+    for (int i = 0; i < bomb_count; ++i) {
+        if (!classic_runtime_plan_key_add_bomb(key, bombs[i])) return false;
+    }
+    classic_runtime_plan_key_normalize(key);
+    return true;
+}
+
+void SemanticSolver::classic_runtime_plan_begin_recording(
+    const ClassicRuntimePlanKey& key) {
+    classic_runtime_plan_record_key = key;
+    classic_runtime_plan_record_actions.clear();
+    classic_runtime_plan_record_boundaries.clear();
+    classic_runtime_plan_record_chunks.clear();
+    classic_runtime_plan_record_failed =
+        classic_runtime_plan_record_actions.failed() ||
+        classic_runtime_plan_record_boundaries.failed() ||
+        classic_runtime_plan_record_chunks.failed();
+    classic_runtime_plan_recording = !classic_runtime_plan_record_failed;
+}
+
+bool SemanticSolver::classic_runtime_plan_record_chunk(
+    const SimpleVector<Action>& expanded_plan,
+    float final_offset_x,
+    float final_offset_y,
+    const SimpleVector<point>* task_boundary_points) {
+    if (!classic_runtime_plan_recording) {
+        return !classic_runtime_plan_record_failed;
+    }
+    if (expanded_plan.failed() ||
+        (task_boundary_points && task_boundary_points->failed())) {
+        classic_runtime_plan_record_failed = true;
+        classic_runtime_plan_recording = false;
+        return false;
+    }
+    if (expanded_plan.empty()) return true;
+
+    const int boundary_count = task_boundary_points
+                             ? task_boundary_points->size
+                             : 0;
+    const int next_actions = classic_runtime_plan_record_actions.size +
+                             expanded_plan.size;
+    const int next_boundaries = classic_runtime_plan_record_boundaries.size +
+                                boundary_count;
+    const int next_chunks = classic_runtime_plan_record_chunks.size + 1;
+    if (!classic_runtime_plan_storage_fits(next_actions,
+                                           next_chunks,
+                                           next_boundaries)) {
+        classic_runtime_plan_record_failed = true;
+        classic_runtime_plan_recording = false;
+        return false;
+    }
+
+    ClassicRuntimePlanChunk chunk = {};
+    chunk.action_begin =
+        (uint16_t)classic_runtime_plan_record_actions.size;
+    chunk.action_count = (uint16_t)expanded_plan.size;
+    chunk.boundary_begin =
+        (uint16_t)classic_runtime_plan_record_boundaries.size;
+    chunk.boundary_count = (uint16_t)boundary_count;
+    chunk.final_offset_x = final_offset_x;
+    chunk.final_offset_y = final_offset_y;
+    for (int i = 0; i < expanded_plan.size; ++i) {
+        if (!classic_runtime_plan_record_actions.push_back(expanded_plan[i])) {
+            classic_runtime_plan_record_failed = true;
+            classic_runtime_plan_recording = false;
+            return false;
+        }
+    }
+    for (int i = 0; i < boundary_count; ++i) {
+        if (!classic_runtime_plan_record_boundaries.push_back(
+                (*task_boundary_points)[i])) {
+            classic_runtime_plan_record_failed = true;
+            classic_runtime_plan_recording = false;
+            return false;
+        }
+    }
+    if (!classic_runtime_plan_record_chunks.push_back(chunk)) {
+        classic_runtime_plan_record_failed = true;
+        classic_runtime_plan_recording = false;
+        return false;
+    }
+    return true;
+}
+
+void SemanticSolver::classic_runtime_plan_stop_recording() {
+    classic_runtime_plan_recording = false;
+}
+
+bool SemanticSolver::classic_runtime_plan_validate(
+    const ClassicRuntimePlanKey& key,
+    const Action* actions,
+    int action_count) const {
+    if (actions == RT_NULL || action_count <= 0 ||
+        action_count > CLASSIC_RUNTIME_PLAN_MAX_ACTIONS ||
+        key.mode != GAME_MODE_CLASSIC ||
+        key.rows <= 0 || key.rows > CLASSIC_RUNTIME_PLAN_MAX_ROWS ||
+        key.cols <= 0 || key.cols > CLASSIC_RUNTIME_PLAN_MAX_COLS) {
+        return false;
+    }
+
+    uint8_t walls[CLASSIC_RUNTIME_PLAN_MAX_ROWS]
+                 [CLASSIC_RUNTIME_PLAN_MAX_COLS] = {};
+    point sim_boxes[CLASSIC_RUNTIME_PLAN_MAX_OBJECTS];
+    bool sim_box_active[CLASSIC_RUNTIME_PLAN_MAX_OBJECTS] = {};
+    point sim_targets[CLASSIC_RUNTIME_PLAN_MAX_OBJECTS];
+    bool sim_target_occupied[CLASSIC_RUNTIME_PLAN_MAX_OBJECTS] = {};
+    point sim_bombs[CLASSIC_RUNTIME_PLAN_MAX_OBJECTS];
+    int sim_bomb_count = key.bomb_count;
+    for (int r = 0; r < key.rows; ++r) {
+        for (int c = 0; c < key.cols; ++c) {
+            walls[r][c] = classic_runtime_plan_key_wall(key, r, c) ? 1u : 0u;
+        }
+    }
+    for (int i = 0; i < key.box_count; ++i) {
+        sim_boxes[i] = key.boxes[i].pos;
+        sim_box_active[i] = key.boxes[i].state != 0u;
+    }
+    for (int i = 0; i < key.target_count; ++i) {
+        sim_targets[i] = key.targets[i].pos;
+        sim_target_occupied[i] = key.targets[i].state != 0u;
+    }
+    for (int i = 0; i < sim_bomb_count; ++i) {
+        sim_bombs[i] = key.bombs[i].pos;
+    }
+
+    auto in_bounds = [&](point value) -> bool {
+        return value.x >= 0 && value.x < key.rows &&
+               value.y >= 0 && value.y < key.cols;
+    };
+    auto active_box_at = [&](point value) -> int {
+        for (int i = 0; i < key.box_count; ++i) {
+            if (sim_box_active[i] && sim_boxes[i] == value) return i;
+        }
+        return -1;
+    };
+    auto bomb_at = [&](point value) -> int {
+        for (int i = 0; i < sim_bomb_count; ++i) {
+            if (sim_bombs[i] == value) return i;
+        }
+        return -1;
+    };
+    auto cell_blocked = [&](point value) -> bool {
+        return !in_bounds(value) || walls[(int)value.x][(int)value.y] != 0u ||
+               active_box_at(value) >= 0 || bomb_at(value) >= 0;
+    };
+
+    point sim_player = key.player;
+    for (int i = 0; i < action_count; ++i) {
+        const Action& action = actions[i];
+        if (action.type == ActionType::MOVE) {
+            if (abs(action.pos.x - sim_player.x) +
+                    abs(action.pos.y - sim_player.y) != 1 ||
+                cell_blocked(action.pos)) {
+                return false;
+            }
+            sim_player = action.pos;
+            continue;
+        }
+
+        if (action.type == ActionType::PUSH) {
+            const point direction = action.player_to - sim_player;
+            const point object_from = action.player_to;
+            const point object_to = action.pos;
+            if (abs(direction.x) + abs(direction.y) != 1 ||
+                object_to != object_from + direction ||
+                !in_bounds(object_from) || !in_bounds(object_to)) {
+                return false;
+            }
+            if (action.box_char == '*') {
+                const int bomb_index = bomb_at(object_from);
+                if (bomb_index < 0 || active_box_at(object_to) >= 0) {
+                    return false;
+                }
+                const int other_bomb = bomb_at(object_to);
+                if (other_bomb >= 0 && other_bomb != bomb_index) return false;
+                if (walls[(int)object_to.x][(int)object_to.y] != 0u) {
+                    if (i + 1 >= action_count ||
+                        actions[i + 1].type != ActionType::EXPLODE ||
+                        actions[i + 1].pos != object_to) {
+                        return false;
+                    }
+                }
+                sim_bombs[bomb_index] = object_to;
+            } else {
+                const int box_index = active_box_at(object_from);
+                if (box_index < 0 || cell_blocked(object_to)) return false;
+                sim_boxes[box_index] = object_to;
+                for (int t = 0; t < key.target_count; ++t) {
+                    if (!sim_target_occupied[t] &&
+                        sim_targets[t] == object_to) {
+                        sim_target_occupied[t] = true;
+                        sim_box_active[box_index] = false;
+                        break;
+                    }
+                }
+            }
+            sim_player = action.player_to;
+            continue;
+        }
+
+        if (action.type == ActionType::EXPLODE) {
+            const int bomb_index = bomb_at(action.pos);
+            if (bomb_index < 0 || action.player_to != sim_player) return false;
+            for (int dr = -BOMB_BLAST_RADIUS;
+                 dr <= BOMB_BLAST_RADIUS;
+                 ++dr) {
+                for (int dc = -BOMB_BLAST_RADIUS;
+                     dc <= BOMB_BLAST_RADIUS;
+                     ++dc) {
+                    const int r = action.pos.x + dr;
+                    const int c = action.pos.y + dc;
+                    if (r <= 0 || r >= key.rows - 1 ||
+                        c <= 0 || c >= key.cols - 1) {
+                        continue;
+                    }
+                    walls[r][c] = 0u;
+                }
+            }
+            if (bomb_index < sim_bomb_count - 1) {
+                sim_bombs[bomb_index] = sim_bombs[sim_bomb_count - 1];
+            }
+            --sim_bomb_count;
+            continue;
+        }
+        return false;
+    }
+
+    for (int i = 0; i < key.box_count; ++i) {
+        if (sim_box_active[i]) return false;
+    }
+    return true;
+}
+
+bool SemanticSolver::classic_try_competition_plan_library(
+    const ClassicRuntimePlanKey& key) {
+    const ClassicCompetitionPlanLibraryEntry* entry =
+        classic_competition_plan_library_lookup(key);
+    if (entry == RT_NULL || entry->path == RT_NULL || entry->path[0] == '\0') {
+        return false;
+    }
+
+    SimpleVector<Action> plan;
+    point simulated_boxes[MAX_BOXES];
+    bool simulated_active[MAX_BOXES];
+    bool simulated_target_available[MAX_TARGETS];
+    for (int b = 0; b < box_count; ++b) {
+        simulated_boxes[b] = boxes[b].pos;
+        simulated_active[b] = boxes[b].active;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        simulated_target_available[t] = !classic_target_occupied[t];
+    }
+
+    point simulated_player = player;
+    int path_length = 0;
+    for (const char* cursor = entry->path; *cursor != '\0'; ++cursor) {
+        point direction(0, 0);
+        if (*cursor == 'U') direction = point(-1, 0);
+        else if (*cursor == 'D') direction = point(1, 0);
+        else if (*cursor == 'L') direction = point(0, -1);
+        else if (*cursor == 'R') direction = point(0, 1);
+        else {
+            return false;
+        }
+        const point destination(
+            (int8_t)(simulated_player.x + direction.x),
+            (int8_t)(simulated_player.y + direction.y));
+        if (destination.x < 0 || destination.x >= rows ||
+            destination.y < 0 || destination.y >= cols ||
+            grid[destination.x][destination.y] == '#') {
+            return false;
+        }
+
+        int pushed_box_index = -1;
+        for (int b = 0; b < box_count; ++b) {
+            if (simulated_active[b] && simulated_boxes[b] == destination) {
+                pushed_box_index = b;
+                break;
+            }
+        }
+
+        Action action = {};
+        if (pushed_box_index < 0) {
+            action.type = ActionType::MOVE;
+            action.pos = destination;
+            action.box_char = 0;
+            action.player_to = destination;
+        } else {
+            const point box_destination(
+                (int8_t)(destination.x + direction.x),
+                (int8_t)(destination.y + direction.y));
+            if (box_destination.x < 0 || box_destination.x >= rows ||
+                box_destination.y < 0 || box_destination.y >= cols ||
+                grid[box_destination.x][box_destination.y] == '#') {
+                return false;
+            }
+            for (int b = 0; b < box_count; ++b) {
+                if (b != pushed_box_index && simulated_active[b] &&
+                    simulated_boxes[b] == box_destination) {
+                    return false;
+                }
+            }
+            action.type = ActionType::PUSH;
+            action.pos = box_destination;
+            action.box_char = boxes[pushed_box_index].id;
+            action.player_to = destination;
+            simulated_boxes[pushed_box_index] = box_destination;
+
+            for (int t = 0; t < target_count; ++t) {
+                if (simulated_target_available[t] &&
+                    targets[t].pos == box_destination) {
+                    simulated_target_available[t] = false;
+                    simulated_active[pushed_box_index] = false;
+                    break;
+                }
+            }
+        }
+        if (!plan.push_back(action)) return false;
+        simulated_player = destination;
+        ++path_length;
+    }
+
+    if (path_length != (int)entry->vehicle_distance ||
+        path_length != (int)strlen(entry->path) ||
+        plan.failed()) {
+        return false;
+    }
+    for (int b = 0; b < box_count; ++b) {
+        if (simulated_active[b]) return false;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        if (simulated_target_available[t]) return false;
+    }
+    if (!classic_runtime_plan_validate(key, plan.data, plan.size)) {
+        solver_log("Classic competition plan rejected by simulator");
+        return false;
+    }
+    solver_log("Classic competition plan hit distance=%d actions=%d",
+               (int)entry->vehicle_distance, plan.size);
+    if (!execute_plan_step_by_step(plan)) {
+        solver_log("Classic competition plan execution failed: %s",
+                   last_action_status);
+        return false;
+    }
+    return true;
+}
+
+
+
+bool SemanticSolver::classic_runtime_plan_store(uint32_t vehicle_distance) {
+    classic_runtime_plan_stop_recording();
+    if (classic_runtime_plan_record_failed ||
+        !classic_runtime_plan_storage_fits(
+            classic_runtime_plan_record_actions.size,
+            classic_runtime_plan_record_chunks.size,
+            classic_runtime_plan_record_boundaries.size) ||
+        !classic_runtime_plan_validate(
+            classic_runtime_plan_record_key,
+            classic_runtime_plan_record_actions.data,
+            classic_runtime_plan_record_actions.size)) {
+        return false;
+    }
+
+    const uint32_t key_hash = classic_runtime_plan_key_hash(
+        classic_runtime_plan_record_key);
+    int matching_slot = -1;
+    for (int i = 0; i < CLASSIC_RUNTIME_PLAN_CACHE_CAPACITY; ++i) {
+        const ClassicRuntimePlanCacheEntry& entry =
+            classic_runtime_plan_cache[i];
+        if (entry.valid && entry.key_hash == key_hash &&
+            classic_runtime_plan_key_equal(entry.key,
+                                           classic_runtime_plan_record_key)) {
+            matching_slot = i;
+            break;
+        }
+    }
+    if (matching_slot >= 0 &&
+        !classic_runtime_plan_candidate_should_replace(
+            true,
+            (int)classic_runtime_plan_cache[matching_slot].vehicle_distance,
+            classic_runtime_plan_cache[matching_slot].action_count,
+            (int)vehicle_distance,
+            classic_runtime_plan_record_actions.size)) {
+        return true;
+    }
+
+    int slot = matching_slot;
+    if (slot < 0) {
+        slot = classic_runtime_plan_cache_next;
+        classic_runtime_plan_cache_next =
+            (classic_runtime_plan_cache_next + 1) %
+            CLASSIC_RUNTIME_PLAN_CACHE_CAPACITY;
+    }
+    ClassicRuntimePlanCacheEntry& entry = classic_runtime_plan_cache[slot];
+    entry.valid = false;
+    entry.key_hash = key_hash;
+    entry.key = classic_runtime_plan_record_key;
+    entry.vehicle_distance = vehicle_distance;
+    entry.action_count =
+        (uint16_t)classic_runtime_plan_record_actions.size;
+    entry.boundary_count =
+        (uint16_t)classic_runtime_plan_record_boundaries.size;
+    entry.chunk_count =
+        (uint16_t)classic_runtime_plan_record_chunks.size;
+    for (int i = 0; i < entry.action_count; ++i) {
+        entry.actions[i] = classic_runtime_plan_record_actions[i];
+    }
+    for (int i = 0; i < entry.boundary_count; ++i) {
+        entry.boundaries[i] = classic_runtime_plan_record_boundaries[i];
+    }
+    for (int i = 0; i < entry.chunk_count; ++i) {
+        entry.chunks[i] = classic_runtime_plan_record_chunks[i];
+    }
+    entry.valid = true;
+    SDBG_LOG("[CLASSIC-PLAN-CACHE] store distance=%u actions=%u chunks=%u\n",
+             (unsigned int)entry.vehicle_distance,
+             (unsigned int)entry.action_count,
+             (unsigned int)entry.chunk_count);
+    return true;
+}
+
+SemanticSolver::ClassicRuntimePlanReplayStatus
+SemanticSolver::classic_runtime_plan_try_replay(
+    const ClassicRuntimePlanKey& key) {
+    const uint32_t cache_replay_start = debug_stats ? rt_tick_get() : 0;
+    const uint32_t key_hash = classic_runtime_plan_key_hash(key);
+    ClassicRuntimePlanCacheEntry* matched = RT_NULL;
+    for (int i = 0; i < CLASSIC_RUNTIME_PLAN_CACHE_CAPACITY; ++i) {
+        ClassicRuntimePlanCacheEntry& entry = classic_runtime_plan_cache[i];
+        if (entry.valid && entry.key_hash == key_hash &&
+            classic_runtime_plan_key_equal(entry.key, key)) {
+            matched = &entry;
+            break;
+        }
+    }
+    if (matched == RT_NULL) return ClassicRuntimePlanReplayStatus::MISS;
+
+    int expected_action_begin = 0;
+    int expected_boundary_begin = 0;
+    int max_chunk_actions = 0;
+    int max_chunk_boundaries = 0;
+    bool shape_valid = classic_runtime_plan_storage_fits(
+        matched->action_count,
+        matched->chunk_count,
+        matched->boundary_count);
+    for (int i = 0; shape_valid && i < matched->chunk_count; ++i) {
+        const ClassicRuntimePlanChunk& chunk = matched->chunks[i];
+        shape_valid = chunk.action_count > 0 &&
+            chunk.action_begin == expected_action_begin &&
+            chunk.boundary_begin == expected_boundary_begin &&
+            chunk.action_begin + chunk.action_count <= matched->action_count &&
+            chunk.boundary_begin + chunk.boundary_count <=
+                matched->boundary_count;
+        expected_action_begin += chunk.action_count;
+        expected_boundary_begin += chunk.boundary_count;
+        if (chunk.action_count > max_chunk_actions) {
+            max_chunk_actions = chunk.action_count;
+        }
+        if (chunk.boundary_count > max_chunk_boundaries) {
+            max_chunk_boundaries = chunk.boundary_count;
+        }
+    }
+    shape_valid = shape_valid &&
+        expected_action_begin == matched->action_count &&
+        expected_boundary_begin == matched->boundary_count &&
+        classic_runtime_plan_validate(key,
+                                      matched->actions,
+                                      matched->action_count);
+    if (!shape_valid) {
+        matched->valid = false;
+        SDBG_LOG("[CLASSIC-PLAN-CACHE] reject invalid complete plan\n");
+        return ClassicRuntimePlanReplayStatus::MISS;
+    }
+
+    SimpleVector<Action> replay_actions(max_chunk_actions);
+    SimpleVector<point> replay_boundaries(max_chunk_boundaries);
+    if (replay_actions.failed() || replay_boundaries.failed()) {
+        return ClassicRuntimePlanReplayStatus::MISS;
+    }
+
+    classic_runtime_plan_stop_recording();
+    SDBG_LOG("[CLASSIC-PLAN-CACHE] hit distance=%u actions=%u chunks=%u\n",
+             (unsigned int)matched->vehicle_distance,
+             (unsigned int)matched->action_count,
+             (unsigned int)matched->chunk_count);
+    for (int ci = 0; ci < matched->chunk_count; ++ci) {
+        const ClassicRuntimePlanChunk& chunk = matched->chunks[ci];
+        replay_actions.clear();
+        replay_boundaries.clear();
+        for (int i = 0; i < chunk.action_count; ++i) {
+            replay_actions.push_back(
+                matched->actions[chunk.action_begin + i]);
+        }
+        for (int i = 0; i < chunk.boundary_count; ++i) {
+            replay_boundaries.push_back(
+                matched->boundaries[chunk.boundary_begin + i]);
+        }
+        const SimpleVector<point>* boundaries = chunk.boundary_count > 0
+            ? &replay_boundaries
+            : RT_NULL;
+        if (!execute_plan_step_by_step(replay_actions,
+                                       chunk.final_offset_x,
+                                       chunk.final_offset_y,
+                                       boundaries)) {
+            matched->valid = false;
+            if (debug_stats) {
+                s_classic_core_ms =
+                    (uint32_t)(rt_tick_get() - cache_replay_start);
+                s_classic_core_status = "CACHE_FAIL";
+            }
+            return ClassicRuntimePlanReplayStatus::EXECUTION_FAILED;
+        }
+    }
+    int remaining_active = 0;
+    for (int i = 0; i < box_count; ++i) {
+        if (boxes[i].active) ++remaining_active;
+    }
+    if (remaining_active != 0) {
+        matched->valid = false;
+        if (debug_stats) {
+            s_classic_core_ms =
+                (uint32_t)(rt_tick_get() - cache_replay_start);
+            s_classic_core_status = "CACHE_FAIL";
+        }
+        return ClassicRuntimePlanReplayStatus::EXECUTION_FAILED;
+    }
+    if (debug_stats) {
+        s_classic_core_ms =
+            (uint32_t)(rt_tick_get() - cache_replay_start);
+        s_classic_core_status = "CACHE_HIT";
+    }
+    return ClassicRuntimePlanReplayStatus::HIT;
+}
+
+
+
 
 static SimpleVector<Action> reconstruct_path(const StateNode* node_pool,
                                              int node_pool_size,
@@ -22270,6 +22877,12 @@ bool SemanticSolver::execute_plan_step_by_step(
     if (g_demo_enabled && !dry_run) {
         my_sleep_ms(100);
     }
+    if (classic_runtime_plan_recording) {
+        classic_runtime_plan_record_chunk(expanded_plan,
+                                          final_offset_x,
+                                          final_offset_y,
+                                          task_boundary_points);
+    }
     return true;
 }
 
@@ -34225,8 +34838,40 @@ bool SemanticSolver::classic_solve_phase2() {
     }
     
     bool solved = false;
-    
+    ClassicRuntimePlanKey runtime_plan_key;
+    const bool runtime_plan_key_valid =
+        classic_runtime_plan_build_key(&runtime_plan_key);
+    if (runtime_plan_key_valid) {
+        const uint32_t library_start_tick = debug_stats ? rt_tick_get() : 0;
+        if (classic_try_competition_plan_library(runtime_plan_key)) {
+            if (debug_stats) {
+                s_classic_core_ms =
+                    (uint32_t)(rt_tick_get() - library_start_tick);
+                s_classic_core_status = "LIBRARY_HIT";
+            }
+            return true;
+        }
+        const ClassicRuntimePlanReplayStatus replay_status =
+            classic_runtime_plan_try_replay(runtime_plan_key);
+        if (replay_status == ClassicRuntimePlanReplayStatus::HIT) {
+            solver_log("Classic: complete runtime plan cache hit");
+            return true;
+        }
+        if (replay_status ==
+                ClassicRuntimePlanReplayStatus::EXECUTION_FAILED) {
+            g_classic_error_code = last_execution_resource_exhausted
+                                 ? CLS_ERR_RESOURCE_EXHAUSTED
+                                 : CLS_ERR_EXEC_FAIL;
+            solver_log("Classic runtime plan execution failed: %s",
+                       last_action_status);
+            return false;
+        }
+        classic_runtime_plan_begin_recording(runtime_plan_key);
+    }
+
     solver_log("Classic: using greedy assignment (N=%d)", active_count);
+    const uint32_t distance_before_generic_solve =
+        committed_grid_distance_total;
     uint32_t t_core_start = debug_stats ? rt_tick_get() : 0;
     solved = classic_solve_greedy();
     int remaining_active = 0;
@@ -34244,6 +34889,13 @@ bool SemanticSolver::classic_solve_phase2() {
         s_classic_core_status = solved ? "GREEDY_OK" : "GREEDY_STUCK";
     }
     
+    if (solved && runtime_plan_key_valid) {
+        classic_runtime_plan_store(
+            committed_grid_distance_total - distance_before_generic_solve);
+    } else {
+        classic_runtime_plan_stop_recording();
+    }
+
     if (solved) {
         solver_log("Classic: greedy solver succeeded");
     } else {

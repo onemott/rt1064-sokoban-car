@@ -1,6 +1,8 @@
 #pragma once
 
 #include "planning_state_transaction.h"
+#include "classic_runtime_plan_cache_policy.h"
+#include "classic_competition_plan_library.h"
 #include "semantic_action_scheduler.h"
 #include "simple_vector.h"
 #include "solver_robustness_policy.h"
@@ -430,6 +432,15 @@ struct Action {
     point pos;
     char box_char;
     point player_to;
+};
+
+struct ClassicRuntimePlanChunk {
+    uint16_t action_begin;
+    uint16_t action_count;
+    uint16_t boundary_begin;
+    uint16_t boundary_count;
+    float final_offset_x;
+    float final_offset_y;
 };
 
 // Fixed size limits for static maps to avoid complex map implementation
@@ -874,6 +885,12 @@ private:
     mutable int16_t last_plan_push_count;
     mutable int16_t last_plan_push_dir_changes;
     uint32_t committed_grid_distance_total;
+    ClassicRuntimePlanKey classic_runtime_plan_record_key;
+    SimpleVector<Action> classic_runtime_plan_record_actions;
+    SimpleVector<point> classic_runtime_plan_record_boundaries;
+    SimpleVector<ClassicRuntimePlanChunk> classic_runtime_plan_record_chunks;
+    bool classic_runtime_plan_recording;
+    bool classic_runtime_plan_record_failed;
     int task_span_batch_count;
     int task_span_max_chain;
     int task_span_physical_merge_count;
@@ -1458,6 +1475,31 @@ private:
 
     // Target occupation tracking for Classic mode
     bool classic_target_occupied[MAX_TARGETS];
+
+    enum class ClassicRuntimePlanReplayStatus : uint8_t {
+        MISS,
+        HIT,
+        EXECUTION_FAILED
+    };
+
+    bool classic_runtime_plan_build_key(ClassicRuntimePlanKey* key) const;
+    void classic_runtime_plan_begin_recording(
+        const ClassicRuntimePlanKey& key);
+    bool classic_runtime_plan_record_chunk(
+        const SimpleVector<Action>& expanded_plan,
+        float final_offset_x,
+        float final_offset_y,
+        const SimpleVector<point>* task_boundary_points);
+    void classic_runtime_plan_stop_recording();
+    bool classic_runtime_plan_validate(
+        const ClassicRuntimePlanKey& key,
+        const Action* actions,
+        int action_count) const;
+    bool classic_runtime_plan_store(uint32_t vehicle_distance);
+    ClassicRuntimePlanReplayStatus classic_runtime_plan_try_replay(
+        const ClassicRuntimePlanKey& key);
+    bool classic_try_competition_plan_library(
+        const ClassicRuntimePlanKey& key);
 
     // Classic Phase 2 succeeds only after every active box is completed.
     bool classic_solve_phase2();
