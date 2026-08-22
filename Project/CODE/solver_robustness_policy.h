@@ -331,6 +331,168 @@ inline bool solver_two_requirements_have_distinct_resources(
     return false;
 }
 
+inline bool solver_augment_requirement_resource(
+    const uint32_t* requirement_masks,
+    int requirement_index,
+    uint32_t available_resources,
+    uint32_t* visited_resources,
+    int matched_requirement_by_resource[32]) {
+    uint32_t candidates = requirement_masks[requirement_index] &
+                          available_resources &
+                          ~(*visited_resources);
+    for (int resource = 0; resource < 32; ++resource) {
+        const uint32_t bit = (uint32_t)1u << resource;
+        if ((candidates & bit) == 0u) continue;
+        *visited_resources |= bit;
+        const int displaced = matched_requirement_by_resource[resource];
+        if (displaced < 0 ||
+            solver_augment_requirement_resource(
+                requirement_masks,
+                displaced,
+                available_resources,
+                visited_resources,
+                matched_requirement_by_resource)) {
+            matched_requirement_by_resource[resource] = requirement_index;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline bool solver_bomb_use_preserves_requirement_matching(
+    const uint32_t* requirement_masks,
+    int requirement_count,
+    int consumed_resource,
+    uint32_t fulfilled_requirements) {
+    if (requirement_count <= 0) return true;
+    if (!requirement_masks || requirement_count > 32) return false;
+
+    uint32_t available_resources = 0xffffffffu;
+    if (consumed_resource >= 0 && consumed_resource < 32) {
+        available_resources &= ~((uint32_t)1u << consumed_resource);
+    }
+    int matched_requirement_by_resource[32];
+    for (int resource = 0; resource < 32; ++resource) {
+        matched_requirement_by_resource[resource] = -1;
+    }
+    for (int requirement = 0; requirement < requirement_count; ++requirement) {
+        if ((fulfilled_requirements & ((uint32_t)1u << requirement)) != 0u) {
+            continue;
+        }
+        uint32_t visited_resources = 0u;
+        if (!solver_augment_requirement_resource(
+                requirement_masks,
+                requirement,
+                available_resources,
+                &visited_resources,
+                matched_requirement_by_resource)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool solver_semantic_pair_is_committed(bool box_verified,
+                                               int box_type,
+                                               bool target_verified,
+                                               int target_type) {
+    return box_verified && target_verified &&
+           box_type >= 0 && target_type >= 0 &&
+           box_type == target_type;
+}
+
+inline bool solver_unknown_semantic_pairs_safe_after_bomb(
+    int active_box_count,
+    int available_target_count,
+    int reachable_pair_count,
+    bool resource_exhausted) {
+    return !resource_exhausted &&
+           active_box_count >= 0 &&
+           active_box_count == available_target_count &&
+           reachable_pair_count == active_box_count * available_target_count;
+}
+
+inline bool solver_requirement_masks_have_complete_matching(
+    const uint32_t* requirement_masks,
+    int requirement_count,
+    uint32_t available_resources) {
+    if (requirement_count < 0 || requirement_count > 32) return false;
+    if (requirement_count == 0) return true;
+    if (!requirement_masks) return false;
+
+    int matched_requirement_by_resource[32];
+    for (int resource = 0; resource < 32; ++resource) {
+        matched_requirement_by_resource[resource] = -1;
+    }
+    for (int requirement = 0;
+         requirement < requirement_count;
+         ++requirement) {
+        uint32_t visited_resources = 0u;
+        if (!solver_augment_requirement_resource(
+                requirement_masks,
+                requirement,
+                available_resources,
+                &visited_resources,
+                matched_requirement_by_resource)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool solver_pair_edge_forced_in_every_complete_matching(
+    const uint32_t* box_target_masks,
+    int box_count,
+    int target_count,
+    int box_slot,
+    int target_slot) {
+    if (!box_target_masks || box_count <= 0 || box_count > 32 ||
+        target_count != box_count || target_count > 32 ||
+        box_slot < 0 || box_slot >= box_count ||
+        target_slot < 0 || target_slot >= target_count) {
+        return false;
+    }
+    const uint32_t target_bit = (uint32_t)1u << target_slot;
+    if ((box_target_masks[box_slot] & target_bit) == 0u) return false;
+    const uint32_t available_targets = target_count == 32
+        ? 0xffffffffu
+        : (((uint32_t)1u << target_count) - 1u);
+    if (!solver_requirement_masks_have_complete_matching(
+            box_target_masks, box_count, available_targets)) {
+        return false;
+    }
+
+    uint32_t without_edge[32];
+    for (int box = 0; box < box_count; ++box) {
+        without_edge[box] = box_target_masks[box];
+    }
+    without_edge[box_slot] &= ~target_bit;
+    return !solver_requirement_masks_have_complete_matching(
+        without_edge, box_count, available_targets);
+}
+
+enum SolverForcedPairInferenceDirection {
+    SOLVER_FORCED_PAIR_INFER_NONE = 0,
+    SOLVER_FORCED_PAIR_INFER_BOX_FROM_TARGET = 1,
+    SOLVER_FORCED_PAIR_INFER_TARGET_FROM_BOX = 2
+};
+
+inline SolverForcedPairInferenceDirection
+solver_forced_pair_inference_direction(bool box_verified,
+                                       int box_type,
+                                       bool target_verified,
+                                       int target_type) {
+    const bool valid_box = box_verified && box_type >= 0;
+    const bool valid_target = target_verified && target_type >= 0;
+    if (valid_box && !target_verified) {
+        return SOLVER_FORCED_PAIR_INFER_TARGET_FROM_BOX;
+    }
+    if (valid_target && !box_verified) {
+        return SOLVER_FORCED_PAIR_INFER_BOX_FROM_TARGET;
+    }
+    return SOLVER_FORCED_PAIR_INFER_NONE;
+}
+
 struct ClassicTransitionKey {
     uint64_t state_signature;
     int object_identity;

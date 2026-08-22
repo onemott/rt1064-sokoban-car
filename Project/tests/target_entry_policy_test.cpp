@@ -282,6 +282,47 @@ static void test_uncertain_prefix_never_enters_unresolved_or_matching_target() {
     }
 }
 
+static void test_forced_anonymous_pair_is_scoped_to_one_box_and_target() {
+    const int forced_type = target_entry_forced_pair_type(2);
+
+    {
+        TargetEntryBoxState box = {{5, 5}, forced_type, true, true};
+        TargetEntryTargetState target = {
+            {5, 6}, forced_type, true, true,
+        };
+        const TargetEntryPush push = {{5, 5}, {5, 6}};
+        assert(target_entry_validate_push_sequence(
+            &box, 1, &target, 1, &push, 1));
+        assert(!box.active);
+        assert(!target.available);
+    }
+
+    {
+        TargetEntryBoxState box = {{6, 5}, forced_type, true, true};
+        TargetEntryTargetState unresolved = {
+            {6, 6}, TARGET_ENTRY_UNKNOWN_TYPE, true, false,
+        };
+        const TargetEntryPush push = {{6, 5}, {6, 6}};
+        assert(!target_entry_validate_push_sequence(
+            &box, 1, &unresolved, 1, &push, 1));
+    }
+
+    {
+        TargetEntryBoxState unknown_box = {
+            {7, 5}, TARGET_ENTRY_UNKNOWN_TYPE, true, false,
+        };
+        TargetEntryTargetState forced_target = {
+            {7, 6}, forced_type, true, true,
+        };
+        const TargetEntryPush push = {{7, 5}, {7, 6}};
+        assert(!target_entry_validate_push_sequence(
+            &unknown_box, 1, &forced_target, 1, &push, 1));
+    }
+
+    assert(forced_type != target_entry_forced_pair_type(3));
+    assert(forced_type != TARGET_ENTRY_UNKNOWN_TYPE);
+}
+
 int main() {
     test_typed_target_entry_policy();
     test_registry_order_independence();
@@ -290,5 +331,6 @@ int main() {
     test_later_box_can_cross_target_consumed_by_earlier_task();
     test_push_sequence_preserves_typed_and_classic_entry_rules();
     test_uncertain_prefix_never_enters_unresolved_or_matching_target();
+    test_forced_anonymous_pair_is_scoped_to_one_box_and_target();
     return 0;
 }

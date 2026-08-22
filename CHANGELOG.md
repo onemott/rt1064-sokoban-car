@@ -1,4 +1,31 @@
 # Changelog
+## 选择性吸收本地 vision 最新求解器快照 - 2026-08-22
+
+### Changed
+
+- 以 `D:\Desktop\vision_uncommit_Project` 为 vision 最新源码快照，只吸收
+  `semantic_solver_port.{cpp,h}`、`solver_robustness_policy.h`、
+  `target_entry_policy.h` 及两份对应 host tests 的新增求解器逻辑；未 fetch、
+  未 merge 远程 `vision`。
+- Semantic 新增强制配对闭包：只根据当前箱/目标拓扑完备匹配推断必选边，匿名
+  配对使用独立 routing type，识别冲突仍保留给既有闭包校验，不制造类别 ID。
+- Bomb 候选在提交前验证剩余炸弹资源仍能覆盖全部已知链式需求；未知语义状态
+  只有在全部箱-目标物理组合仍可达时才允许爆炸后继续，资源耗尽按 unknown
+  fail-closed。
+- 明确排除快照中的 `maps.h` registry 大删、`RTT_LOG_ENABLED 0 -> 1`，以及
+  motion / speed / PID / IMU / ISR / UART / Keil 工程与全部控制参数差异。
+
+### Path, Time And Verification
+
+- 新增 `solver_robustness_policy_test` 与 `target_entry_policy_test` 用例通过；相关
+  scheduler / observation / bomb / completion / task-spanning source guards 全部通过。
+- `python -m pytest -q`: `119 passed, 3 failed`；干净 `2055af0` 基线同为这 3 个
+  既有失败（旧 capture API、Phase 3 断言、用户 DUCT correction 分段状态）。
+- Keil ARMCLANG V6.24 唯一 target `nor_sdram_zf_dtcm_v6` 全量构建通过：
+  `Code=641480, RO-data=31684, RW-data=1620, ZI-data=14448880`，
+  `0 Error(s), 0 Warning(s)`；AXF SHA-256
+  `C1D2FE44DDD8C1A1B0DF11B99FBDFE19954D263AB175B98A016170EA8834F074`。
+
 ## 三关独立 DUCT 速度 Profile — 2026-08-22
 
 ### Added

@@ -196,6 +196,89 @@ void test_two_chain_steps_require_distinct_resources() {
            "two disjoint bomb sources prove the two-wall chain");
 }
 
+void test_bomb_use_preserves_complete_requirement_matching() {
+    const uint32_t unique_and_flexible[2] = {0x2u, 0x3u};
+    expect(!solver_bomb_use_preserves_requirement_matching(
+               unique_and_flexible, 2, 1, 0u),
+           "an unrelated blast cannot consume the sole source of a later wall");
+    expect(solver_bomb_use_preserves_requirement_matching(
+               unique_and_flexible, 2, 1, 0x1u),
+           "using the sole source on its own required wall preserves the remainder");
+
+    const uint32_t shared_pair[2] = {0x3u, 0x3u};
+    expect(!solver_bomb_use_preserves_requirement_matching(
+               shared_pair, 2, 0, 0u),
+           "Hall-deficient remaining resources reject an unrelated blast");
+    expect(solver_bomb_use_preserves_requirement_matching(
+               shared_pair, 2, 0, 0x1u),
+           "one fulfilled wall leaves one bomb for one remaining wall");
+    expect(solver_bomb_use_preserves_requirement_matching(
+               nullptr, 0, 0, 0u),
+           "a state without pending bomb requirements remains feasible");
+}
+
+void test_preid_pair_prepare_requires_committed_semantics() {
+    expect(!solver_semantic_pair_is_committed(false, -1, false, -1),
+           "an arbitrary unrecognized pair cannot authorize a bomb use");
+    expect(!solver_semantic_pair_is_committed(true, 2, false, -1),
+           "one recognized endpoint does not determine the pair");
+    expect(!solver_semantic_pair_is_committed(true, 2, true, 0),
+           "recognized endpoints with different types are not a pair");
+    expect(solver_semantic_pair_is_committed(true, 2, true, 2),
+           "a recognized or inferred matching pair may authorize preparation");
+}
+
+void test_unknown_semantics_require_universal_physical_reachability() {
+    expect(solver_unknown_semantic_pairs_safe_after_bomb(3, 3, 9, false),
+           "all possible remaining identities are safe on a complete reachability graph");
+    expect(!solver_unknown_semantic_pairs_safe_after_bomb(3, 3, 3, false),
+           "one perfect matching does not protect unknown future identities");
+    expect(!solver_unknown_semantic_pairs_safe_after_bomb(3, 2, 6, false),
+           "mismatched remaining cardinality is not a solvability proof");
+    expect(!solver_unknown_semantic_pairs_safe_after_bomb(3, 3, 9, true),
+           "an exhausted probe remains unknown even when counters look complete");
+}
+
+void test_forced_pair_edges_require_every_complete_matching() {
+    const uint32_t unique[3] = {0x1u, 0x3u, 0x6u};
+    expect(solver_pair_edge_forced_in_every_complete_matching(
+               unique, 3, 3, 0, 0),
+           "an edge used by every complete matching is forced");
+
+    const uint32_t interchangeable[2] = {0x3u, 0x3u};
+    expect(!solver_pair_edge_forced_in_every_complete_matching(
+               interchangeable, 2, 2, 0, 0),
+           "an edge is not forced when two complete matchings exist");
+
+    const uint32_t hall_defect[3] = {0x1u, 0x1u, 0x6u};
+    expect(!solver_pair_edge_forced_in_every_complete_matching(
+               hall_defect, 3, 3, 0, 0),
+           "local degree one cannot infer a pair without any complete matching");
+
+    const uint32_t topology_before[2] = {0x1u, 0x3u};
+    const uint32_t topology_after[2] = {0x3u, 0x3u};
+    expect(solver_pair_edge_forced_in_every_complete_matching(
+               topology_before, 2, 2, 0, 0) &&
+           !solver_pair_edge_forced_in_every_complete_matching(
+               topology_after, 2, 2, 0, 0),
+           "forced status is recomputed when reachability changes");
+}
+
+void test_forced_pair_inference_never_overwrites_recognition() {
+    expect(solver_forced_pair_inference_direction(true, 2, false, -1) ==
+               SOLVER_FORCED_PAIR_INFER_TARGET_FROM_BOX,
+           "a forced edge may infer an unknown target from a recognized box");
+    expect(solver_forced_pair_inference_direction(false, -1, true, 2) ==
+               SOLVER_FORCED_PAIR_INFER_BOX_FROM_TARGET,
+           "a forced edge may infer an unknown box from a recognized target");
+    expect(solver_forced_pair_inference_direction(true, 2, true, 0) ==
+               SOLVER_FORCED_PAIR_INFER_NONE,
+           "a recognized type conflict is preserved for closure validation");
+    expect(solver_forced_pair_inference_direction(false, -1, false, -1) ==
+               SOLVER_FORCED_PAIR_INFER_NONE,
+           "two unknown endpoints do not manufacture an identity");
+}
+
 void test_transition_history_rejects_only_repeated_staging_edges() {
     ClassicTransitionHistory history;
     ClassicTransitionKey first = {101u, 3, 4, 5, 4, 6};
@@ -244,6 +327,11 @@ int main() {
     test_cost_result_preserves_unknown_status();
     test_unknown_edges_are_not_hard_unreachable();
     test_two_chain_steps_require_distinct_resources();
+    test_bomb_use_preserves_complete_requirement_matching();
+    test_preid_pair_prepare_requires_committed_semantics();
+    test_unknown_semantics_require_universal_physical_reachability();
+    test_forced_pair_edges_require_every_complete_matching();
+    test_forced_pair_inference_never_overwrites_recognition();
     test_transition_history_rejects_only_repeated_staging_edges();
     test_planning_state_history_distinguishes_novel_staging();
     if (failures != 0) {
