@@ -18114,6 +18114,11 @@ bool SemanticSolver::phase2_bomb_unlocks_pending(point target_wall,
     for (int i = 0; i < removed.size; ++i) {
         grid[removed[i].x][removed[i].y] = '#';
     }
+    /* The legacy reachability probe above temporarily edits grid directly.
+     * Invalidate any cached search view before selecting the executable route;
+     * otherwise the restored topology can reuse the post-blast cache and make
+     * a valid optional candidate look absent (or vice versa). */
+    planning_cache_invalidate_simulation_view();
 
     if (!unlocks) {
         return false;
@@ -29680,6 +29685,42 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
      * competing candidate, never a proof that an earlier blast cannot reduce
      * the total vehicle distance. */
 
+    /* The assignment sum above is a cheap feasibility filter, but it is not
+     * the executable vehicle distance: every edge starts from the same
+     * player position.  Give bomb candidates the shared optional-search
+     * budget and use the full completion predictor when it can finish in
+     * time.  The old assignment comparison remains the bounded fallback. */
+    ClassicOptionalSearchBudgetScope vehicle_budget(
+        true,
+        CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS,
+        classic_optional_search_budget_active,
+        classic_optional_search_budget_exhausted,
+        classic_optional_search_budget_start_tick,
+        classic_optional_search_budget_ticks,
+        classic_optional_search_budget_consumed_ticks);
+    int baseline_vehicle_distance = CLASSIC_INF_COST;
+    bool baseline_vehicle_complete = false;
+    SimpleVector<ClassicCompletionPredictionMemoEntry> baseline_memo;
+    if (classic_optional_search_budget_expired()) {
+        /* The caller may have consumed the shared optional budget already;
+         * disable the expired gate so the finite fallback can still inspect
+         * a bounded bomb candidate instead of returning an empty set. */
+        vehicle_budget.stop();
+    }
+    if (base_feasible && !classic_optional_search_budget_expired()) {
+        baseline_vehicle_complete =
+            classic_predict_full_completion_vehicle_distance(
+                &baseline_vehicle_distance,
+                CLASSIC_INF_COST,
+                RT_NULL,
+                &baseline_memo);
+        if (baseline_memo.failed() || classic_optional_search_budget_exhausted) {
+            baseline_vehicle_complete = false;
+            baseline_vehicle_distance = CLASSIC_INF_COST;
+            vehicle_budget.stop();
+        }
+    }
+
     struct BombWallCandidate {
         point wall;
         int priority;
@@ -29762,6 +29803,7 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
     int best_removed_count = 0;
     int best_candidate_order = CLASSIC_INF_COST;
     bool best_after_feasible = false;
+    bool best_used_vehicle_prediction = false;
     BombRouteSelection best_route;
     DecisionGraph* base_graph = RT_NULL;
     DecisionBombTable* base_table = RT_NULL;
@@ -29809,6 +29851,7 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
 
         int after_total = CLASSIC_INF_COST;
         bool after_feasible = false;
+        bool used_vehicle_prediction = false;
         {
         PlanningSimulationCacheViewGuard cache_guard;
         SolverPlanningStateTransaction::Scope planning_scope(
@@ -29839,18 +29882,67 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
                                                                    target_indices, nt,
                                                                    &after_total);
         }
+        if (after_feasible && baseline_vehicle_complete) {
+            /* Keep this prediction inside the same simulation transaction as
+             * the blast.  Outside it, the transaction has already rolled the
+             * bomb and removed walls back to the baseline state, so the
+             * supposed post-blast suffix is just the baseline suffix again. */
+            if (route.route_distance >= baseline_vehicle_distance) {
+                continue;
+            }
+            if (classic_optional_search_budget_expired()) {
+                /* Keep the finite post-blast assignment computed above as a
+                 * bounded fallback.  An exhausted optional budget is not a
+                 * proof that this candidate is bad. */
+                baseline_vehicle_complete = false;
+                baseline_vehicle_distance = CLASSIC_INF_COST;
+            }
+            int predicted_after = CLASSIC_INF_COST;
+            bool bound_pruned = false;
+            SimpleVector<ClassicCompletionPredictionMemoEntry> candidate_memo;
+            if (baseline_vehicle_complete) {
+                const bool predicted =
+                    classic_predict_full_completion_vehicle_distance(
+                        &predicted_after,
+                        baseline_vehicle_distance - route.route_distance,
+                        &bound_pruned,
+                        &candidate_memo);
+                if (candidate_memo.failed() ||
+                    classic_optional_search_budget_exhausted) {
+                    /* Do not discard all optional bombs merely because the
+                     * exact suffix could not be priced in the remaining
+                     * budget.  Continue with the finite assignment score. */
+                    baseline_vehicle_complete = false;
+                    baseline_vehicle_distance = CLASSIC_INF_COST;
+                    vehicle_budget.stop();
+                } else if (!predicted) {
+                    /* A strict lower-bound rejection proves this candidate
+                     * cannot beat the current full vehicle route. */
+                    if (bound_pruned) continue;
+                    continue;
+                } else {
+                    after_total = predicted_after;
+                    used_vehicle_prediction = true;
+                }
+            }
+        }
         }
 
         if (!after_feasible) continue;
 
-        int total_vehicle_distance = route.route_distance + after_total;
-        int gain = base_feasible
-                 ? base_total - total_vehicle_distance
-                 : CLASSIC_BOMB_FEASIBILITY_BONUS - total_vehicle_distance;
+        int total_vehicle_distance = classic_route_saturating_add(
+            route.route_distance, after_total, CLASSIC_INF_COST);
+        int gain = baseline_vehicle_complete
+                 ? baseline_vehicle_distance - total_vehicle_distance
+                 : (base_feasible
+                    ? base_total - total_vehicle_distance
+                    : CLASSIC_BOMB_FEASIBILITY_BONUS - total_vehicle_distance);
         int dependency_gain = (!base_feasible && after_feasible) ? 1 : 0;
         int best_dependency_gain =
             (!base_feasible && best_after_feasible) ? 1 : 0;
         bool better = !best_route.found ||
+                      (used_vehicle_prediction != best_used_vehicle_prediction &&
+                       used_vehicle_prediction) ||
                       dependency_gain > best_dependency_gain ||
                       (dependency_gain == best_dependency_gain &&
                        route_distance_better(total_vehicle_distance,
@@ -29868,12 +29960,15 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
             best_removed_count = removed.size;
             best_candidate_order = ci;
             best_after_feasible = after_feasible;
+            best_used_vehicle_prediction = used_vehicle_prediction;
             best_route = route;
         }
     }
 
     bool should_execute = best_route.found &&
-                          (best_gain >= CLASSIC_BOMB_GAIN_MIN_SCORE ||
+                          ((baseline_vehicle_complete &&
+                            best_used_vehicle_prediction && best_gain > 0) ||
+                           best_gain >= CLASSIC_BOMB_GAIN_MIN_SCORE ||
                            (!base_feasible && best_after_feasible));
     if (!should_execute) {
         if (debug_stats) {
@@ -30609,6 +30704,11 @@ bool SemanticSolver::classic_solve_greedy() {
     bool plain_gain_cooldown = false;
     bool post_push_gain_pending = false;
     bool initial_route_gain_checked = false;
+    /* A partially known root matching is a search-budget condition, not a
+     * proof that bombs are irrelevant.  Permit one bounded recovery probe in
+     * that planning epoch; otherwise large (8-box) maps skipped every bomb
+     * entry before the solver could rebuild a finite matching. */
+    bool resource_limited_bomb_probe_checked = false;
     bool progress_prefix_used_since_completion = false;
     int safe_prefix_chain_box_index = -1;
     int safe_prefix_chain_target_index = -1;
@@ -31089,6 +31189,38 @@ bool SemanticSolver::classic_solve_greedy() {
         }
         if (!base_feasible || pair_count <= 0) return false;
 
+        /* The per-edge assignment is only a cheap candidate filter.  The
+         * decision to spend a bomb must use the same vehicle-distance metric
+         * as the final Classic route whenever the bounded optional-search
+         * budget permits it. */
+        ClassicOptionalSearchBudgetScope vehicle_budget(
+            true,
+            CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS,
+            classic_optional_search_budget_active,
+            classic_optional_search_budget_exhausted,
+            classic_optional_search_budget_start_tick,
+            classic_optional_search_budget_ticks,
+            classic_optional_search_budget_consumed_ticks);
+        int baseline_vehicle_distance = CLASSIC_INF_COST;
+        bool baseline_vehicle_complete = false;
+        SimpleVector<ClassicCompletionPredictionMemoEntry> baseline_memo;
+        if (classic_optional_search_budget_expired()) {
+            vehicle_budget.stop();
+        }
+        if (!classic_optional_search_budget_expired()) {
+            baseline_vehicle_complete =
+                classic_predict_full_completion_vehicle_distance(
+                    &baseline_vehicle_distance,
+                    CLASSIC_INF_COST,
+                    RT_NULL,
+                    &baseline_memo);
+            if (baseline_memo.failed() || classic_optional_search_budget_exhausted) {
+                baseline_vehicle_complete = false;
+                baseline_vehicle_distance = CLASSIC_INF_COST;
+                vehicle_budget.stop();
+            }
+        }
+
         struct BombWallCandidate {
             point wall;
             int priority;
@@ -31157,6 +31289,7 @@ bool SemanticSolver::classic_solve_greedy() {
         int best_total_vehicle_distance = CLASSIC_INF_COST;
         int best_removed_count = 0;
         int best_order = CLASSIC_INF_COST;
+        bool best_used_vehicle_prediction = false;
         BombRouteSelection best_route;
         int eval_limit = cand.size;
         for (int ci = 0; ci < eval_limit; ++ci) {
@@ -31172,6 +31305,7 @@ bool SemanticSolver::classic_solve_greedy() {
 
             int after_total = CLASSIC_INF_COST;
             bool after_feasible = false;
+            bool used_vehicle_prediction = false;
             {
             PlanningSimulationCacheViewGuard cache_guard;
             SolverPlanningStateTransaction::Scope planning_scope(
@@ -31193,11 +31327,54 @@ bool SemanticSolver::classic_solve_greedy() {
                 cur_tgt_indices,
                 cur_nt,
                 &after_total);
+            if (after_feasible && baseline_vehicle_complete) {
+                /* The suffix must be predicted while this candidate's bomb
+                 * and wall edits are still live.  Once this scope closes the
+                 * simulation rolls back and the predictor would see baseline
+                 * topology, making every optional blast look unprofitable. */
+                if (route.route_distance >= baseline_vehicle_distance) {
+                    continue;
+                }
+                if (classic_optional_search_budget_expired()) {
+                    /* Exact suffix pricing is optional; retain the finite
+                     * assignment score when the shared budget is exhausted. */
+                    baseline_vehicle_complete = false;
+                    baseline_vehicle_distance = CLASSIC_INF_COST;
+                    vehicle_budget.stop();
+                }
+                int predicted_after = CLASSIC_INF_COST;
+                bool bound_pruned = false;
+                SimpleVector<ClassicCompletionPredictionMemoEntry> candidate_memo;
+                if (baseline_vehicle_complete) {
+                    const bool predicted =
+                        classic_predict_full_completion_vehicle_distance(
+                            &predicted_after,
+                            baseline_vehicle_distance - route.route_distance,
+                            &bound_pruned,
+                            &candidate_memo);
+                    if (candidate_memo.failed() ||
+                        classic_optional_search_budget_exhausted) {
+                        /* Budget exhaustion is not candidate rejection. */
+                        baseline_vehicle_complete = false;
+                        baseline_vehicle_distance = CLASSIC_INF_COST;
+                        vehicle_budget.stop();
+                    } else if (!predicted) {
+                        if (bound_pruned) continue;
+                        continue;
+                    } else {
+                        after_total = predicted_after;
+                        used_vehicle_prediction = true;
+                    }
+                }
+            }
             }
 
             if (!after_feasible) continue;
-            int total_vehicle_distance = route.route_distance + after_total;
+            int total_vehicle_distance = classic_route_saturating_add(
+                route.route_distance, after_total, CLASSIC_INF_COST);
             if (!best_route.found ||
+                (used_vehicle_prediction != best_used_vehicle_prediction &&
+                 used_vehicle_prediction) ||
                 route_distance_better(total_vehicle_distance,
                                       -removed.size,
                                       route.route_score,
@@ -31211,6 +31388,7 @@ bool SemanticSolver::classic_solve_greedy() {
                 best_total_vehicle_distance = total_vehicle_distance;
                 best_removed_count = removed.size;
                 best_order = ci;
+                best_used_vehicle_prediction = used_vehicle_prediction;
                 best_route = route;
             }
         }
@@ -31227,7 +31405,10 @@ bool SemanticSolver::classic_solve_greedy() {
                 (best_route.route_distance * gain_num + gain_den - 1) / gain_den;
             if (cost_gate > required_gain) required_gain = cost_gate;
         }
-        if (!best_route.found || best_gain < required_gain) {
+        if (!best_route.found ||
+            (!baseline_vehicle_complete && best_gain < required_gain) ||
+            (baseline_vehicle_complete &&
+             (!best_used_vehicle_prediction || best_gain <= 0))) {
             return false;
         }
 
@@ -33255,6 +33436,42 @@ bool SemanticSolver::classic_solve_greedy() {
             SolverSearchTermination::RESOURCE_EXHAUSTED;
         bool prefer_plain_complete_over_gain = false;
 
+        if (root_matching_resource_limited && bomb_count > 0 &&
+            !resource_limited_bomb_probe_checked) {
+            resource_limited_bomb_probe_checked = true;
+            bool bomb_recovery_taken = false;
+#if ENABLE_CLASSIC_OPTIONAL_BOMB_GAIN
+            if (classic_try_bomb_gain_unblock(
+                    box_indices, nb, tgt_indices, nt,
+                    cost, n, edge_termination,
+                    "resource-limited-gain")) {
+                bomb_recovery_taken = true;
+            }
+#endif
+            if (!bomb_recovery_taken &&
+                classic_try_bomb_unblock_assignment(
+                    box_indices, nb, tgt_indices, nt,
+                    "resource-limited-assignment")) {
+                bomb_recovery_taken = true;
+            }
+            if (!bomb_recovery_taken &&
+                classic_try_path_bomb_unblock(
+                    box_indices, nb, tgt_indices, nt,
+                    "resource-limited-path")) {
+                bomb_recovery_taken = true;
+            }
+            if (!bomb_recovery_taken &&
+                classic_try_chain_bomb_unblock(
+                    box_indices, nb, tgt_indices, nt,
+                    "resource-limited-chain")) {
+                bomb_recovery_taken = true;
+            }
+            if (bomb_recovery_taken) {
+                plain_gain_cooldown = true;
+                continue;
+            }
+        }
+
         // Bomb-assisted unblocking: if walls make any box unreachable,
         // use bombs to clear walls before Hungarian assignment.
         // This MUST run before step 3 to prevent the greedy solver from
@@ -34588,6 +34805,7 @@ bool SemanticSolver::classic_solve_greedy() {
             }
             player = execution_path[first_explode].player_to;
             plain_gain_cooldown = true;
+            resource_limited_bomb_probe_checked = false;
             continue;
         }
 
@@ -34649,6 +34867,10 @@ bool SemanticSolver::classic_solve_greedy() {
             progress_prefix_used_since_completion = false;
         }
         plain_gain_cooldown = false;
+        /* Any committed push changes the planning state and can expose a
+         * different blast dependency, so a resource-limited recovery probe
+         * must be eligible again on the next epoch. */
+        resource_limited_bomb_probe_checked = false;
         
         // Loop back to rebuild cost matrix and re-plan
     }
