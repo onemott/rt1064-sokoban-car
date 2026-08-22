@@ -91,21 +91,33 @@ inline int semantic_path_turn_quarters(const Point* path, int path_count) {
     return turns;
 }
 
-inline int semantic_observation_route_cost(int grid_distance,
-                                           int path_turn_quarters,
-                                           int facing_turn_quarters,
-                                           int infinite_distance) {
-    if (grid_distance < 0 || path_turn_quarters < 0 ||
-        facing_turn_quarters < 0 || infinite_distance <= 0 ||
-        grid_distance >= infinite_distance) {
-        return infinite_distance;
+inline int semantic_observation_vehicle_cost(int grid_distance,
+                                             int infinite_distance) {
+    return grid_distance < 0 || grid_distance >= infinite_distance
+         ? infinite_distance
+         : grid_distance;
+}
+
+inline bool semantic_observation_station_better(
+    int candidate_vehicle_distance,
+    int candidate_turn_quarters,
+    int incumbent_vehicle_distance,
+    int incumbent_turn_quarters) {
+    if (candidate_vehicle_distance != incumbent_vehicle_distance) {
+        return candidate_vehicle_distance < incumbent_vehicle_distance;
     }
-    const int turn_quarters = path_turn_quarters + facing_turn_quarters;
-    if (turn_quarters >= infinite_distance ||
-        grid_distance > infinite_distance - turn_quarters) {
-        return infinite_distance;
-    }
-    return grid_distance + turn_quarters;
+    return candidate_turn_quarters < incumbent_turn_quarters;
+}
+
+inline int semantic_record_motion_direction(int direction,
+                                            int* previous_direction) {
+    if (!previous_direction || direction < 0) return 0;
+    const int changed = *previous_direction >= 0 &&
+                        *previous_direction != direction
+                      ? 1
+                      : 0;
+    *previous_direction = direction;
+    return changed;
 }
 
 inline bool semantic_commit_heading_after_turn(
@@ -114,13 +126,11 @@ inline bool semantic_commit_heading_after_turn(
     bool turn_succeeded,
     SemanticHeading* committed) {
     if (!committed) return false;
-    *committed = current;
-    if (!turn_succeeded) {
-        /* 车已正对目标(无需物理转向): 保持当前朝向, 仍视为成功.
-         * turn_to_angle 返回的 rotated 是"起始是否已对准", 不是"是否转成功";
-         * 把已对准当失败会让观察位转向误报 abort (回归). */
-        return true;
-    }
+    (void)current;
+    (void)turn_succeeded;
+    /* turn_to_angle returns whether rotation was necessary, not whether the
+     * target heading was reached.  A combined move may already have finished
+     * the turn, so both outcomes commit the requested observation heading. */
     *committed = target;
     return true;
 }
@@ -230,14 +240,8 @@ inline bool semantic_observation_rank_better(
         return candidate.reachable;
     }
     if (candidate.reachable) {
-        const int64_t candidate_cost =
-            static_cast<int64_t>(candidate.vehicle_distance) +
-            candidate.turn_quarters;
-        const int64_t incumbent_cost =
-            static_cast<int64_t>(incumbent.vehicle_distance) +
-            incumbent.turn_quarters;
-        if (candidate_cost != incumbent_cost) {
-            return candidate_cost < incumbent_cost;
+        if (candidate.vehicle_distance != incumbent.vehicle_distance) {
+            return candidate.vehicle_distance < incumbent.vehicle_distance;
         }
     }
     if (candidate.turn_quarters != incumbent.turn_quarters) {
@@ -332,6 +336,12 @@ inline bool semantic_complete_pair_precedes_prefix(
     const int prefix_total = semantic_vehicle_total(
         prefix_distance, prefix_observation_tail, infinite_distance);
     return prefix_total >= infinite_distance || complete_total < prefix_total;
+}
+
+inline bool semantic_checkpoint_competes_with_uncertain_prefix(
+    bool has_uncertain_prefix,
+    bool completes_pair) {
+    return !has_uncertain_prefix || completes_pair;
 }
 
 inline int semantic_vehicle_net_gain(int baseline_total,

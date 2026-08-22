@@ -150,6 +150,15 @@ void test_checkpoint_includes_remaining_vehicle_work() {
            "completion can win when its full remaining vehicle route is shorter");
 }
 
+void test_uncertain_prefix_only_competes_with_complete_checkpoints() {
+    expect(!semantic_checkpoint_competes_with_uncertain_prefix(true, false),
+           "an incomplete known checkpoint cannot displace an unknown prefix");
+    expect(semantic_checkpoint_competes_with_uncertain_prefix(true, true),
+           "a complete known checkpoint may compete with an unknown prefix");
+    expect(semantic_checkpoint_competes_with_uncertain_prefix(false, false),
+           "without an unknown prefix partial progress remains eligible");
+}
+
 void test_unrelated_action_kinds_use_neutral_tie_breaks() {
     const SemanticActionRank push = rank(
         SemanticActionKind::PUSH_BOX, 10, 30, 2, 4);
@@ -293,7 +302,7 @@ void test_observation_rank_prefers_current_heading_at_same_position() {
            "stable object order cannot force an avoidable turn away");
 }
 
-void test_observation_rank_prices_quarter_turns_as_grid_steps() {
+void test_observation_rank_uses_turns_only_after_vehicle_distance() {
     SemanticObservationRank shorter_with_uturn =
         semantic_make_observation_rank(true, 4, 1, 1, 0);
     SemanticObservationRank one_step_farther_straight =
@@ -301,43 +310,58 @@ void test_observation_rank_prices_quarter_turns_as_grid_steps() {
     shorter_with_uturn.turn_quarters = 2;
     one_step_farther_straight.turn_quarters = 0;
 
-    expect(semantic_observation_rank_better(one_step_farther_straight,
-                                            shorter_with_uturn),
-           "two quarter turns cost the same as two grid steps");
-    expect(!semantic_observation_rank_better(shorter_with_uturn,
-                                             one_step_farther_straight),
-           "a shorter walk cannot hide a more expensive observation turn");
+    expect(semantic_observation_rank_better(shorter_with_uturn,
+                                            one_step_farther_straight),
+           "shorter vehicle travel wins even when it needs more rotation");
+    expect(!semantic_observation_rank_better(one_step_farther_straight,
+                                             shorter_with_uturn),
+           "fewer turns cannot justify extra vehicle distance");
 }
 
-void test_observation_route_cost_includes_path_and_facing_turns() {
-    struct GridPoint {
-        int x;
-        int y;
-    };
-    const GridPoint path[] = {{2, 2}, {2, 3}, {3, 3}};
+void test_observation_station_uses_vehicle_distance_before_turns() {
+    expect(semantic_observation_station_better(
+               1, 2,
+               2, 0),
+           "a one-grid station beats a straighter two-grid station");
+    expect(!semantic_observation_station_better(
+               2, 0,
+               1, 2),
+           "station turns only break equal-distance ties");
+    expect(semantic_observation_station_better(
+               2, 1,
+               2, 2),
+           "equal-distance observation stations prefer fewer turns");
+}
 
-    expect(semantic_path_turn_quarters(path, 3) == 1,
-           "a right-angle path bend contributes one quarter turn");
-    expect(semantic_observation_route_cost(
-               2,
-               1,
-               2,
-               999999) == 5,
-           "path and facing quarter turns are priced as grid steps");
+void test_observation_vehicle_cost_excludes_turns() {
+    expect(semantic_observation_vehicle_cost(2, 999999) == 2,
+           "vehicle cost counts only traveled grid distance");
+    expect(semantic_observation_vehicle_cost(999999, 999999) == 999999,
+           "unreachable observation distance remains infinite");
+}
+
+void test_motion_direction_metric_ignores_segment_length() {
+    int previous_direction = -1;
+    expect(semantic_record_motion_direction(5, &previous_direction) == 0,
+           "the first physical direction does not count as a turn");
+    expect(semantic_record_motion_direction(5, &previous_direction) == 0,
+           "same-direction segments of different lengths stay one direction");
+    expect(semantic_record_motion_direction(7, &previous_direction) == 1,
+           "a real direction change contributes one turn");
 }
 
 void test_observation_turn_heading_commit_semantics() {
     SemanticHeading committed = SemanticHeading::DOWN;
-    /* 车已正对目标(无需物理转向, turn_to_angle 返回 rotated=false):
-     * 保持当前朝向, 但仍视为成功 —— 不允许误报观察转向失败. */
+    /* A combined move may finish the physical turn before this call, so
+     * rotated=false still commits the heading that was actually reached. */
     expect(semantic_commit_heading_after_turn(
                SemanticHeading::UP,
                SemanticHeading::LEFT,
                false,
                &committed),
            "already-facing target (no physical turn) is accepted");
-    expect(committed == SemanticHeading::UP,
-           "already-facing target preserves the previous heading");
+    expect(committed == SemanticHeading::LEFT,
+           "already-facing target commits the observed heading");
 
     expect(semantic_commit_heading_after_turn(
                SemanticHeading::UP,
@@ -569,6 +593,7 @@ int main() {
     test_known_pair_completion_uses_observation_tail_distance();
     test_known_pair_selects_any_safe_push_checkpoint();
     test_checkpoint_includes_remaining_vehicle_work();
+    test_uncertain_prefix_only_competes_with_complete_checkpoints();
     test_unrelated_action_kinds_use_neutral_tie_breaks();
     test_bomb_priority_requires_a_matching_object_relationship();
     test_observation_bomb_relationship_uses_the_current_object();
@@ -577,8 +602,10 @@ int main() {
     test_competing_action_gate();
     test_observation_rank_uses_reachable_vehicle_distance();
     test_observation_rank_prefers_current_heading_at_same_position();
-    test_observation_rank_prices_quarter_turns_as_grid_steps();
-    test_observation_route_cost_includes_path_and_facing_turns();
+    test_observation_rank_uses_turns_only_after_vehicle_distance();
+    test_observation_station_uses_vehicle_distance_before_turns();
+    test_observation_vehicle_cost_excludes_turns();
+    test_motion_direction_metric_ignores_segment_length();
     test_observation_turn_heading_commit_semantics();
     test_map_player_marker_is_separate_from_replay_heading();
     test_bomb_role_uses_complete_feasibility_and_gain();

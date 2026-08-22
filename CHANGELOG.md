@@ -75,6 +75,36 @@
   HIT/FAIL 更新本轮 Classic 计时状态，缓存条目发布使用 `valid=false -> copy -> valid=true`。
 - [x] 流程/结构 5 路对称：Classic 正式/SDBG 共用同一完整状态查表和统一执行器；Semantic、
   Bomb、识别、返航及原 Classic 通用 fallback 未分叉，缓存 miss 完整回落原流程。
+## Semantic 通用车辆路程与转向仲裁修正 - 2026-08-23
+
+### Changed
+
+- 观察点和完整后缀的排序改为车辆实际格距优先，转向仅在车辆格距相等时作为次级
+  排序；不再把转向次数伪装成车辆路程，最终代价保持为 car 实际走过的总路程。
+- 修正结合移动完成物理转向后的逻辑车头提交：无论本次是否需要独立物理转向，观察成功后
+  都提交目标朝向，避免后续识别误判方向并重复绕行。
+- 未知目标安全前缀存在时，非完整的已知箱中间检查点不再抢占调度；只有能够完整完成
+  当前箱子且总车辆路程更优的候选才可竞争，适用于任意当前地图和箱子数量。
+- SDBG 路径统计按方向符号而非原始段长度识别转向，同方向不同长度的连续路径不再被误计
+  为转向；执行器已有的通用物理直线合并边界保持不变。
+
+### Verification
+
+- `semantic_action_scheduler_test`、`classic_route_policy_test`、
+  `task_spanning_execution_test`、`any_angle_route_policy_test`：PASS。
+- 相关 semantic/task/bomb/planning 源码门禁：PASS；`git diff --check`：PASS。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：`0 Error(s), 0 Warning(s)`。
+- 本轮未新增 COM/SDBG 板端 A/B 测量；路径长度变化仍需下载后使用同一起点和同一地图
+  实测确认，不能以主机测试替代板端结果。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：仅调整代价比较和状态提交语义，未修改路程权重、炸弹半径或运动参数。
+- [x] helper 选档正确：复用既有路径、方向和 Phase 2 规划 helper，未改变 profile、bucket
+  或虚拟车头输入。
+- [x] global 残留：后缀评估继续由 `SolverPlanningStateTransaction` 恢复，无新增跨任务残留。
+- [x] 流程/结构 5 路对称：Classic/Semantic/Bomb 仍统一进入现有调度与执行链，无新旁路。
+
 ## Semantic 完整识别后缀车辆总路程仲裁 - 2026-08-23
 
 ### Changed

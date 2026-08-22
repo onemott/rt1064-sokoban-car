@@ -10218,11 +10218,6 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
         const int facing_turns = semantic_heading_turn_quarters(
             player_heading, target_heading);
         const int candidate_turns = path_turns + facing_turns;
-        const int candidate_route_cost = ::semantic_observation_route_cost(
-            candidate_cost, path_turns, facing_turns, CLASSIC_INF_COST);
-        const int best_route_cost = ::semantic_observation_route_cost(
-            *best_cost, best_turns, 0, CLASSIC_INF_COST);
-
         int side_penalty = 2;
         int axis_penalty = 2;
         int rel_r = current_pos.x - target_pos.x;
@@ -10251,12 +10246,13 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
         }
 
         bool better = false;
-        if (candidate_route_cost < best_route_cost) {
+        if (semantic_observation_station_better(candidate_cost,
+                                                candidate_turns,
+                                                *best_cost,
+                                                best_turns)) {
             better = true;
-        } else if (candidate_route_cost == best_route_cost) {
-            if (candidate_turns < best_turns) {
-                better = true;
-            } else if (candidate_turns == best_turns) {
+        } else if (candidate_cost == *best_cost &&
+                   candidate_turns == best_turns) {
                 if (push_station_penalty < best_push_station_penalty) {
                     better = true;
                 } else if (push_station_penalty == best_push_station_penalty) {
@@ -10276,7 +10272,6 @@ bool SemanticSolver::find_best_observation_path(point current_pos, point target_
                         }
                     }
                 }
-            }
         }
 
         if (better) {
@@ -10358,11 +10353,8 @@ int SemanticSolver::semantic_observation_turn_cost(
 
 int SemanticSolver::semantic_observation_equivalent_cost(
     const ObservationPlan& plan) const {
-    return ::semantic_observation_route_cost(
-        plan.path_cost,
-        semantic_observation_turn_cost(plan),
-        0,
-        CLASSIC_INF_COST);
+    return semantic_observation_vehicle_cost(plan.path_cost,
+                                             CLASSIC_INF_COST);
 }
 
 bool SemanticSolver::collect_verified_semantic_slot_counts(int box_slot_count[10],
@@ -11428,19 +11420,6 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                 const int candidate_turns = candidate_path_turns +
                     semantic_heading_turn_quarters(
                         sim_heading, candidate_face_heading);
-                const int candidate_route_cost =
-                    ::semantic_observation_route_cost(
-                        candidate_cost,
-                        candidate_turns,
-                        0,
-                        CLASSIC_INF_COST);
-                const int best_route_cost =
-                    ::semantic_observation_route_cost(
-                        best_cost,
-                        best_turns,
-                        0,
-                        CLASSIC_INF_COST);
-
                 int push_station_penalty = 1;
                 int push_corridor = 0;
                 if (object_is_pushable) {
@@ -11474,11 +11453,14 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
                     axis_penalty = (neighbor.y == object_pos.y) ? 1 : 0;
                 }
 
-                bool better = candidate_route_cost < best_route_cost;
-                if (candidate_route_cost == best_route_cost) {
-                    if (candidate_turns != best_turns) {
-                        better = candidate_turns < best_turns;
-                    } else if (push_station_penalty !=
+                bool better = semantic_observation_station_better(
+                    candidate_cost,
+                    candidate_turns,
+                    best_cost,
+                    best_turns);
+                if (candidate_cost == best_cost &&
+                    candidate_turns == best_turns) {
+                    if (push_station_penalty !=
                                best_push_station_penalty) {
                         better = push_station_penalty <
                                  best_push_station_penalty;
@@ -16877,6 +16859,11 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                             true)) {
                         continue;
                     }
+                    if (!semantic_checkpoint_competes_with_uncertain_prefix(
+                            have_uncertain_prefix,
+                            completes_pair)) {
+                        continue;
+                    }
 
                     int observation_tail = CLASSIC_INF_COST;
                     if (!semantic_observation_tail_after_box_progress(
@@ -21455,7 +21442,7 @@ bool SemanticSolver::execute_plan_step_by_step(
     // Compute path metrics from raw_plan for SDBG diagnostics
     {
         int pmoves = 0, pturns = 0, ppushes = 0, ppush_changes = 0;
-        int prev_mdx = 0, prev_mdy = 0;
+        int previous_motion_direction = -1;
         int prev_pdx = 0, prev_pdy = 0;
         bool first_push = true;
         point cm = player;
@@ -21466,10 +21453,10 @@ bool SemanticSolver::execute_plan_step_by_step(
                 int mdy = ma.pos.y - cm.y;
                 if (mdx != 0 || mdy != 0) {
                     pmoves++;
-                    if (prev_mdx != mdx || prev_mdy != mdy) {
-                        pturns++;
-                        prev_mdx = mdx; prev_mdy = mdy;
-                    }
+                    const int direction = classic_vehicle_direction_index(
+                        mdx, mdy);
+                    pturns += semantic_record_motion_direction(
+                        direction, &previous_motion_direction);
                 }
                 cm = ma.pos;
             } else if (ma.type == ActionType::PUSH) {
@@ -21477,10 +21464,10 @@ bool SemanticSolver::execute_plan_step_by_step(
                 int mdy = ma.player_to.y - cm.y;
                 if (mdx != 0 || mdy != 0) {
                     pmoves++;
-                    if (prev_mdx != mdx || prev_mdy != mdy) {
-                        pturns++;
-                        prev_mdx = mdx; prev_mdy = mdy;
-                    }
+                    const int direction = classic_vehicle_direction_index(
+                        mdx, mdy);
+                    pturns += semantic_record_motion_direction(
+                        direction, &previous_motion_direction);
                 }
                 cm = ma.player_to;
                 ppushes++;
