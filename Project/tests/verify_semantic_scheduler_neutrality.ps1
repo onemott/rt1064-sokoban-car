@@ -216,8 +216,33 @@ if ($phase1Policy -notmatch
 }
 if ($scheduler -notmatch 'semantic_required_bomb_preempts_adjacent_observation' -or
     $scheduler -notmatch 'semantic_preid_cost_gate_for_dependency' -or
+    $scheduler -notmatch 'semantic_mapping_pair_is_committed' -or
+    $scheduler -notmatch 'semantic_mapping_bomb_dependency_evidence' -or
     $scheduler -notmatch 'SemanticBombDependencyEvidence') {
     throw 'Required-bomb dependency policy is missing from the shared scheduler helpers.'
+}
+
+$mappingDependencyStart = $source.IndexOf(
+    'SemanticSolver::semantic_known_mapping_bomb_dependency()')
+$mappingDependencyEnd = if ($mappingDependencyStart -ge 0) {
+    $source.IndexOf(
+        'bool SemanticSolver::semantic_find_enroute_box_observation(',
+        $mappingDependencyStart)
+} else {
+    -1
+}
+if ($mappingDependencyStart -lt 0 -or
+    $mappingDependencyEnd -le $mappingDependencyStart) {
+    throw 'Unable to isolate committed-pair bomb dependency evidence.'
+}
+$mappingDependencyBody = $source.Substring(
+    $mappingDependencyStart,
+    $mappingDependencyEnd - $mappingDependencyStart)
+if ($mappingDependencyBody -notmatch 'semantic_mapping_pair_is_committed' -or
+    $mappingDependencyBody -notmatch 'eval_chain_for_box' -or
+    $mappingDependencyBody -notmatch
+        'semantic_mapping_bomb_dependency_evidence') {
+    throw 'A transient or ambiguous box-route failure can still force bomb priority.'
 }
 
 $closureFixpointStart = $source.IndexOf(
@@ -287,9 +312,13 @@ if ($startupDependency -notmatch 'SemanticBombDependencyEvidence::REQUIRED' -or
 
 $preidDependencyStart = $source.IndexOf(
     'const bool phase1_required_bomb_dependency =')
-$preidDependencyEnd = $source.IndexOf(
-    'if (has_uncertain_prefix)',
-    $preidDependencyStart)
+$preidDependencyEnd = if ($preidDependencyStart -ge 0) {
+    $source.IndexOf(
+        'if (has_uncertain_prefix)',
+        $preidDependencyStart)
+} else {
+    -1
+}
 if ($preidDependencyStart -lt 0 -or $preidDependencyEnd -le $preidDependencyStart) {
     throw 'Unable to isolate required-bomb pre-ID scheduling.'
 }

@@ -565,15 +565,41 @@ void test_required_bomb_can_preempt_adjacent_observation() {
                7,
                999999) == 7,
            "unknown dependency evidence keeps the non-destructive distance gate");
-    expect(semantic_required_bomb_dependency_evidence(1, 0) ==
-               SemanticBombDependencyEvidence::REQUIRED,
-           "one proven unreachable committed pair establishes a required bomb dependency");
-    expect(semantic_required_bomb_dependency_evidence(0, 1) ==
-               SemanticBombDependencyEvidence::UNKNOWN,
-           "resource exhaustion is unknown rather than proof that a bomb is required");
-    expect(semantic_required_bomb_dependency_evidence(0, 0) ==
+}
+
+void test_required_bomb_needs_committed_pair_and_proven_wall_chain() {
+    expect(semantic_mapping_pair_is_committed(
+               true, false, false, false, 2, 2),
+           "a topology-forced pair is committed without camera IDs");
+    expect(semantic_mapping_pair_is_committed(
+               false, true, true, true, 1, 1),
+           "a unique verified semantic pair is committed");
+    expect(!semantic_mapping_pair_is_committed(
+               false, true, true, true, 2, 2),
+           "a Hungarian choice among duplicate semantic IDs is not committed");
+    expect(!semantic_mapping_pair_is_committed(
+               false, true, false, false, 1, 1),
+           "one-sided recognition cannot commit a semantic pair");
+    expect(!semantic_mapping_pair_is_committed(
+               false, true, true, false, 1, 1),
+           "unique but mismatched camera IDs cannot commit a pair");
+
+    expect(semantic_mapping_bomb_dependency_evidence(
+               true, false, false) ==
                SemanticBombDependencyEvidence::NONE,
-           "fully reachable committed pairs have no required bomb dependency");
+           "a reachable committed pair needs no bomb");
+    expect(semantic_mapping_bomb_dependency_evidence(
+               false, true, false) ==
+               SemanticBombDependencyEvidence::REQUIRED,
+           "an unreachable committed pair with a proven wall chain requires a bomb");
+    expect(semantic_mapping_bomb_dependency_evidence(
+               false, false, false) ==
+               SemanticBombDependencyEvidence::UNKNOWN,
+           "an unreachable pair without a proven wall chain may be box-blocked");
+    expect(semantic_mapping_bomb_dependency_evidence(
+               false, true, true) ==
+               SemanticBombDependencyEvidence::UNKNOWN,
+           "resource exhaustion cannot prove a destructive dependency");
 }
 
 void test_common_push_prefix_ignores_intervening_moves() {
@@ -656,6 +682,7 @@ int main() {
     test_vehicle_total_and_gain_saturate();
     test_observation_bomb_unblock_replans_from_any_progress();
     test_required_bomb_can_preempt_adjacent_observation();
+    test_required_bomb_needs_committed_pair_and_proven_wall_chain();
     test_common_push_prefix_ignores_intervening_moves();
     if (failures != 0) {
         printf("semantic_action_scheduler_test: FAIL (%d)\n", failures);

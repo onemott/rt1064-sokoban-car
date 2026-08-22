@@ -1,4 +1,44 @@
 # Changelog
+## Semantic 提前炸弹依赖证据与闭包收敛 - 2026-08-23
+
+### Fixed
+
+- 本轮实现位于 `semantic_solver_port.cpp/.h` 和共享调度策略头，基于 `7f47611` 的源码继续；
+  AXF 仅是编译结果，未被 Git 跟踪，也不是炸弹优化的实现载体。
+- Semantic 闭包由单轮改为按运行时箱/目标容量严格限次的 fixpoint。Phase 0 选观察对象、
+  Phase 1 滚动选择和相机结果接收后都先完成闭包，并跳过已验证或拓扑强制配对的箱子，避免
+  已能推理的边缘对象仍产生一次多余观察行程。
+- 炸弹依赖改为 `NONE / REQUIRED / UNKNOWN` 三态。只有拓扑强制配对，或同语义类型当前仅有
+  一箱一目标的完整识别配对，才属于 committed pair；重复类型间的 Hungarian 临时分配不能
+  产生强制炸弹优先级。
+- committed pair 当前不可达后，还必须由现有通用炸墙链搜索证明炸墙能够恢复该配对，才标记
+  `REQUIRED`。无完整炸墙链或搜索资源耗尽均保持 `UNKNOWN`，不再把临时箱体阻挡、全局匹配
+  不完整或搜索预算耗尽误当作必须炸。
+- 已证明的 required bomb 可越过邻近观察优先级和观察距离门槛，使解题炸弹在已知依赖形成后
+  提前执行；可选炸弹仍必须满足原完整后缀车辆路程严格收益和距离门槛。临时 dependency
+  priority 在启动、滚动和交错调度的成功/失败出口均恢复，不泄漏到下一轮。
+
+### Verification
+
+- 22/22 C++ host tests、15/15 求解器源码门禁和 `git diff --check`：PASS。新增用例覆盖
+  强制/唯一配对、重复类型歧义、ID 不匹配、炸墙链证据、资源耗尽和邻近观察抢占。
+- ARMCLANG V6.24 `nor_sdram_zf_dtcm_v6` 全量构建：
+  `Code=706552 RO-data=40436 RW-data=1632 ZI-data=14696420`，`0 Error(s), 0 Warning(s)`；
+  AXF SHA-256=`71A4DB51516E424A37D547CAA43389E159C6F947D8A34C030B543471D8B09C2B`。
+- 按项目测试边界未代替用户下载、运行车载仿真或串口 SDBG。提前炸弹的实际动作位置、总车辆
+  格距和求解耗时仍需用户刷入后用相同地图/起点复测；主机策略测试与编译不能伪装成板端结果。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：只改变证据分类、闭包收敛和 required 调度门控；未改路径权重、搜索预算、
+  爆炸半径、运动参数或 PID。
+- [x] helper 选档正确：炸墙证明复用当前 `eval_chain_for_box()`、位置型 subtask 和统一 pre-ID
+  执行链；未改 profile、bucket、direction 或虚拟车头输入。
+- [x] global 残留：`s_preid_dependency_priority` 所有本轮设置点均保存旧值并在成功/失败出口恢复；
+  闭包和 mapping 更新沿用既有事务/提交 epoch，无新增跨任务 global。
+- [x] 流程/结构 5 路对称：启动、Phase 1 滚动和 interleaved 三个入口共用同一三态证据与
+  pre-ID loop；Classic、可选炸弹、统一执行器和返航路径不新增旁路。
+
 ## Classic 路径库移植契约与 SDBG 命中预检 - 2026-08-23
 
 ### Fixed

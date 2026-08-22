@@ -538,15 +538,27 @@ inline int semantic_preid_cost_gate_for_dependency(
 }
 
 inline SemanticBombDependencyEvidence
-semantic_required_bomb_dependency_evidence(int unreachable_pair_count,
-                                           int exhausted_pair_count) {
-    if (unreachable_pair_count > 0) {
-        return SemanticBombDependencyEvidence::REQUIRED;
+semantic_mapping_bomb_dependency_evidence(bool direct_pair_reachable,
+                                           bool requirement_chain_proven,
+                                           bool requirement_probe_exhausted) {
+    if (direct_pair_reachable) {
+        return SemanticBombDependencyEvidence::NONE;
     }
-    if (exhausted_pair_count > 0) {
+    if (requirement_probe_exhausted || !requirement_chain_proven) {
         return SemanticBombDependencyEvidence::UNKNOWN;
     }
-    return SemanticBombDependencyEvidence::NONE;
+    return SemanticBombDependencyEvidence::REQUIRED;
+}
+
+inline bool semantic_mapping_pair_is_committed(bool forced_pair,
+                                               bool box_id_verified,
+                                               bool target_id_verified,
+                                               bool semantic_types_match,
+                                               int same_box_id_count,
+                                               int same_target_id_count) {
+    return forced_pair ||
+           (box_id_verified && target_id_verified && semantic_types_match &&
+            same_box_id_count == 1 && same_target_id_count == 1);
 }
 
 inline bool semantic_uncertain_prefix_has_consensus(

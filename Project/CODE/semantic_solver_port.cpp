@@ -11762,28 +11762,90 @@ bool SemanticSolver::semantic_should_defer_bomb_for_observation() const {
 
 SemanticBombDependencyEvidence
 SemanticSolver::semantic_known_mapping_bomb_dependency() {
-    int unreachable_pairs = 0;
-    int exhausted_pairs = 0;
+    bool has_unknown_dependency = false;
     for (int m = 0; m < mapping_count; ++m) {
         const int box_index = get_box_index_by_map_idx(m);
+        const int target_index = get_target_index_by_map_idx(m);
         const point box_pos = get_box_pos_by_map_idx(m);
         const point target_pos = get_target_pos_by_map_idx(m);
         if (box_index < 0 || box_index >= box_count ||
-            !boxes[box_index].active || box_pos.x < 0 || target_pos.x < 0 ||
+            target_index < 0 || target_index >= target_count ||
+            !boxes[box_index].active || targets[target_index].consumed ||
+            box_pos.x < 0 || target_pos.x < 0 ||
             box_reached_completion_target(box_index, box_pos)) {
             continue;
         }
+
+        const bool forced_pair =
+            semantic_box_has_forced_pair(box_index) &&
+            forced_target_by_box[box_index] == target_index;
+        const char box_real_id = boxes[box_index].real_id;
+        const char target_real_id = targets[target_index].real_id;
+        const bool semantic_types_match =
+            box_real_id >= 'A' && box_real_id <= 'J' &&
+            target_real_id == (char)('0' + (box_real_id - 'A'));
+        int same_box_id_count = 0;
+        int same_target_id_count = 0;
+        if (boxes[box_index].verified && targets[target_index].verified &&
+            semantic_types_match) {
+            for (int b = 0; b < box_count; ++b) {
+                if (boxes[b].active && boxes[b].verified &&
+                    boxes[b].real_id == box_real_id) {
+                    ++same_box_id_count;
+                }
+            }
+            for (int t = 0; t < target_count; ++t) {
+                if (!targets[t].consumed && targets[t].verified &&
+                    targets[t].real_id == target_real_id) {
+                    ++same_target_id_count;
+                }
+            }
+        }
+        if (!semantic_mapping_pair_is_committed(
+                forced_pair,
+                boxes[box_index].verified,
+                targets[target_index].verified,
+                semantic_types_match,
+                same_box_id_count,
+                same_target_id_count)) {
+            continue;
+        }
+
         const SolverSearchTermination termination =
             subtask_reachable_by_pos(box_pos, target_pos);
-        if (termination == SolverSearchTermination::UNREACHABLE) {
-            ++unreachable_pairs;
-        } else if (termination ==
-                       SolverSearchTermination::RESOURCE_EXHAUSTED) {
-            ++exhausted_pairs;
+        if (termination == SolverSearchTermination::SOLVED) continue;
+
+        int chain_count = 0;
+        point chain_walls[3] = {
+            point(-1, -1), point(-1, -1), point(-1, -1)
+        };
+        const bool dependency_probe_exhausted =
+            termination == SolverSearchTermination::RESOURCE_EXHAUSTED;
+        if (!dependency_probe_exhausted) {
+            eval_chain_for_box(box_index,
+                               grid,
+                               rows,
+                               cols,
+                               0u,
+                               &chain_count,
+                               chain_walls,
+                               target_pos);
+        }
+        const SemanticBombDependencyEvidence pair_evidence =
+            semantic_mapping_bomb_dependency_evidence(
+                false,
+                chain_count > 0,
+                dependency_probe_exhausted);
+        if (pair_evidence == SemanticBombDependencyEvidence::REQUIRED) {
+            return pair_evidence;
+        }
+        if (pair_evidence == SemanticBombDependencyEvidence::UNKNOWN) {
+            has_unknown_dependency = true;
         }
     }
-    return semantic_required_bomb_dependency_evidence(unreachable_pairs,
-                                                       exhausted_pairs);
+    return has_unknown_dependency
+        ? SemanticBombDependencyEvidence::UNKNOWN
+        : SemanticBombDependencyEvidence::NONE;
 }
 
 bool SemanticSolver::semantic_find_enroute_box_observation(const ObservationPlan& plan,
@@ -24665,16 +24727,13 @@ void SemanticSolver::solve_impl() {
             const int phase1_action_distance_gate = phase1_selected.feasible
                 ? phase1_selected.total_vehicle_distance
                 : observation_action_distance;
-            SemanticBombDependencyEvidence phase1_known_dependency =
-                SemanticBombDependencyEvidence::NONE;
-            bool phase1_required_bomb_dependency = false;
-            if (bomb_count > 0) {
-                phase1_known_dependency =
-                    semantic_known_mapping_bomb_dependency();
-                phase1_required_bomb_dependency =
-                    phase1_known_dependency ==
-                        SemanticBombDependencyEvidence::REQUIRED;
-            }
+            const SemanticBombDependencyEvidence phase1_known_dependency =
+                bomb_count > 0
+                    ? semantic_known_mapping_bomb_dependency()
+                    : SemanticBombDependencyEvidence::NONE;
+            const bool phase1_required_bomb_dependency =
+                phase1_known_dependency ==
+                    SemanticBombDependencyEvidence::REQUIRED;
 
             if (!phase1_required_bomb_dependency &&
                 phase1_selected.kind == SemanticActionKind::BOMB_OPTIONAL) {
