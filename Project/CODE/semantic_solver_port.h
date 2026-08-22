@@ -364,6 +364,10 @@
 #include "point.h"
 #include "motion_model.h"
 
+#if GAME_LEVEL_COUNT != MOTION_PROFILE_GAME_LEVEL_COUNT
+#error "GAME_LEVEL_COUNT must match MOTION_PROFILE_GAME_LEVEL_COUNT."
+#endif
+
 // SDRAM Allocation Helpers (Declared here, defined in cpp)
 extern "C" {
     void* solver_malloc(size_t size);

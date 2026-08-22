@@ -277,6 +277,40 @@ float g_brake_acc_boost_angular = MOTION_ACTIVE_BRAKE_BOOST_ANGULAR;
 MotionProfileConfig g_profile_grid[3][2] =
     MOTION_ACTIVE_PROFILE_GRID_INITIALIZER;
 
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+static const MotionProfileConfig
+s_duct_profile_grid_by_level[MOTION_PROFILE_GAME_LEVEL_COUNT][3][2] = {
+    DUCT_LEVEL_1_MOTION_PROFILE_GRID_INITIALIZER,
+    DUCT_LEVEL_2_MOTION_PROFILE_GRID_INITIALIZER,
+    DUCT_LEVEL_3_MOTION_PROFILE_GRID_INITIALIZER
+};
+#endif
+
+void motion_profile_apply_game_level(uint8_t game_level_1based)
+{
+#if MOTION_PARAMETER_VARIANT == MOTION_PARAMETER_VARIANT_DUCT
+    unsigned int segment;
+    unsigned int direction;
+    rt_base_t irq_level;
+
+    if (game_level_1based < 1u ||
+        game_level_1based > MOTION_PROFILE_GAME_LEVEL_COUNT) {
+        return;
+    }
+
+    irq_level = rt_hw_interrupt_disable();
+    for (segment = 0u; segment < 3u; ++segment) {
+        for (direction = 0u; direction < 2u; ++direction) {
+            g_profile_grid[segment][direction] =
+                s_duct_profile_grid_by_level[game_level_1based - 1u][segment][direction];
+        }
+    }
+    rt_hw_interrupt_enable(irq_level);
+#else
+    (void)game_level_1based;
+#endif
+}
+
 float g_pos_kp = MOTION_ACTIVE_POS_KP;
 float g_pos_kd = MOTION_ACTIVE_POS_KD;
 float g_pos_kd_short = MOTION_ACTIVE_POS_KD_SHORT;

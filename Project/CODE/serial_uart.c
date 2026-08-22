@@ -2460,6 +2460,7 @@ void start_zone_handoff_reset_for_new_round(void)
 {
    int old_count = g_auto_run_count;
    g_auto_run_count = 0;
+   motion_profile_apply_game_level(1u);
    g_first_map_request = 1;
    req_map_target = 0;
    openmv_last_valid = false;

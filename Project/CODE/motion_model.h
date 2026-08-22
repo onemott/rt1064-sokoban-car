@@ -594,9 +594,13 @@ typedef struct {
     float j_dec;                  // S 曲线末端 jerk(m/s^3)，可独立调节
 } MotionProfileConfig;
 
+#define MOTION_PROFILE_GAME_LEVEL_COUNT  (3u)
+
 // 速度 profile 网格: [距离段 SEG0/SEG1/SEG2][方向 FWD_BACK/LATERAL]。
 // 段初按本段总距离锁存 g_body_comp_segment 后取 cell; 初值见 motion_parameter_defaults.h。
 extern MotionProfileConfig g_profile_grid[3][2];
+// 1-based 比赛关卡装载。DUCT 将对应模板复制到活动网格；NORMAL 保持现有网格不变。
+void motion_profile_apply_game_level(uint8_t game_level_1based);
 extern float g_pos_kp;
 extern float g_pos_kd;
 extern float g_pos_kd_short;

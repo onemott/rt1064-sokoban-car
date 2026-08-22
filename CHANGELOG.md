@@ -1,4 +1,26 @@
 # Changelog
+## 三关独立 DUCT 速度 Profile — 2026-08-22
+
+### Added
+
+- `motion_parameter_defaults.h` 新增三套完整且可独立调节的
+  `DUCT_LEVEL_1/2/3_MOTION_PROFILE_GRID_INITIALIZER`。三套初值均逐字复制现役
+  DUCT grid，本次只拆分调参面，不修改任何 `v_max/a_acc/a_dec/j_acc/j_dec` 数值。
+- 运动层保留唯一活动表 `g_profile_grid[SEG][AXIS]` 及既有 PWA 读写接口；关卡完成
+  后按 `g_auto_run_count + 1` 装载下一关模板，新一轮比赛复位时装载第一关。
+  同关核验/重解不增加计数，因此不会误切下一关；第三关完成后的终场/查漏路径
+  继续保留第三关 profile。
+- `GAME_LEVEL_COUNT` 与 `MOTION_PROFILE_GAME_LEVEL_COUNT` 增加编译期一致性检查。
+  NORMAL 编译变体的装载函数为空操作，保持其单套活动 grid 和在线调参行为不变。
+
+### Path, Time And Verification
+
+- 隔离目录: `D:\Desktop\RTT1064V8\rt1064-sokoban-car-level-profile`，分支
+  `feat/level-motion-profile`；未合并、未推送、未改 `main` 工作区内容。
+- Keil ARMCLANG V6.24 全量构建通过：`Code=640676, RO-data=31684,
+  RW-data=1620, ZI-data=14448880`，`0 Error(s), 0 Warning(s)`。板上需依次
+  核对三关发车/任务/返航实际速度，具体速度参数仍由用户在对应关卡宏中调整。
+
 ## 三关核验完成后终场旋转返航 — 2026-08-21
 
 ### Added

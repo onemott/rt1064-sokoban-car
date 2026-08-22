@@ -22714,6 +22714,10 @@ bool SemanticSolver::execute_phase3_return_and_advance(uint32_t extra_dock_dwell
 
     g_auto_run_count++;
 
+    if (g_auto_run_count < GAME_LEVEL_COUNT) {
+        motion_profile_apply_game_level((uint8_t)(g_auto_run_count + 1));
+    }
+
 #if POST_LEVEL_SPIN_RETURN_ENABLED
     if (g_auto_run_count > GAME_LEVEL_COUNT) {
         PRINT_MSG("Post-level spin return already used. Halting.\n");

@@ -352,14 +352,14 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 #define DUCT_BRAKE_ACC_BOOST_LINEAR_DEFAULT              (1.0f)
 #define DUCT_BRAKE_ACC_BOOST_ANGULAR_DEFAULT             (1.5f)
 
-/* Motion profile grid: SEG0/SEG1/SEG2 x FWD_BACK/LATERAL.
+/* Level 1 motion profile grid: SEG0/SEG1/SEG2 x FWD_BACK/LATERAL.
  *   SEG 与 body bias/correction、速度 PID 同一种距离分段
  *   (SEG0=0-50cm, SEG1=50-100cm, SEG2=>100cm, 阈值见 motion_model.h BODY_COMP_SEGMENT_*)。
  *   [profile-dist-segment] 速度 profile 按单段总距离分档, 不再按 NORMAL/LONG/SHORT
  *   动作类型分档; 段初由 body_comp_segment_for_dist_cm 锁存 g_body_comp_segment,
  *   速度 cell 全程不变。初值映射自原三档 (零新值): SEG0←SHORT, SEG1/SEG2←NORMAL/LONG。
- *   按段差异化直接改本处对应段字面值即可。 */
-#define DUCT_MOTION_PROFILE_GRID_INITIALIZER                             \
+ *   三关初值当前完全一致, 只建立独立调参面; 按关卡/段差异化时直接改对应宏的字面值。 */
+#define DUCT_LEVEL_1_MOTION_PROFILE_GRID_INITIALIZER                     \
 {                                                                       \
     { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
@@ -368,6 +368,30 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
     { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
       {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
+
+#define DUCT_LEVEL_2_MOTION_PROFILE_GRID_INITIALIZER                     \
+{                                                                       \
+    { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+}
+
+#define DUCT_LEVEL_3_MOTION_PROFILE_GRID_INITIALIZER                     \
+{                                                                       \
+    { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
+      {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+}
+
+/* Compatibility/default startup alias: the active grid always starts at level 1. */
+#define DUCT_MOTION_PROFILE_GRID_INITIALIZER \
+    DUCT_LEVEL_1_MOTION_PROFILE_GRID_INITIALIZER
 
 /* Conservative four-direction x four-wheel speed PID defaults for 2ms,
  * per distance segment. Layout: [direction FWD/BACK/LEFT/RIGHT]
