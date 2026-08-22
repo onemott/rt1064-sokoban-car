@@ -537,6 +537,45 @@ void test_observation_bomb_unblock_replans_from_any_progress() {
            "a finite selected-target suffix remains eligible for cost comparison");
 }
 
+void test_required_bomb_can_preempt_adjacent_observation() {
+    expect(semantic_required_bomb_preempts_adjacent_observation(
+               SemanticBombDependencyEvidence::REQUIRED, true),
+           "a proven committed-pair dependency can preempt a nearby observation");
+    expect(!semantic_required_bomb_preempts_adjacent_observation(
+               SemanticBombDependencyEvidence::NONE, true),
+           "an incomplete global matching alone cannot manufacture a required dependency");
+    expect(!semantic_required_bomb_preempts_adjacent_observation(
+               SemanticBombDependencyEvidence::UNKNOWN, true),
+           "an exhausted reachability probe cannot manufacture a required dependency");
+    expect(!semantic_required_bomb_preempts_adjacent_observation(
+               SemanticBombDependencyEvidence::REQUIRED, false),
+           "without a pending adjacent observation there is nothing to preempt");
+    expect(semantic_preid_cost_gate_for_dependency(
+               SemanticBombDependencyEvidence::REQUIRED,
+               7,
+               999999) == 999999,
+           "required bomb dependency removes the observation-distance gate");
+    expect(semantic_preid_cost_gate_for_dependency(
+               SemanticBombDependencyEvidence::NONE,
+               7,
+               999999) == 7,
+           "optional pre-ID work still respects the observation-distance gate");
+    expect(semantic_preid_cost_gate_for_dependency(
+               SemanticBombDependencyEvidence::UNKNOWN,
+               7,
+               999999) == 7,
+           "unknown dependency evidence keeps the non-destructive distance gate");
+    expect(semantic_required_bomb_dependency_evidence(1, 0) ==
+               SemanticBombDependencyEvidence::REQUIRED,
+           "one proven unreachable committed pair establishes a required bomb dependency");
+    expect(semantic_required_bomb_dependency_evidence(0, 1) ==
+               SemanticBombDependencyEvidence::UNKNOWN,
+           "resource exhaustion is unknown rather than proof that a bomb is required");
+    expect(semantic_required_bomb_dependency_evidence(0, 0) ==
+               SemanticBombDependencyEvidence::NONE,
+           "fully reachable committed pairs have no required bomb dependency");
+}
+
 void test_common_push_prefix_ignores_intervening_moves() {
     const PrefixAction reference[] = {
         {PrefixActionType::MOVE, {3, 3}, {3, 3}},
@@ -616,6 +655,7 @@ int main() {
     test_single_remaining_pair_closure_requires_balanced_known_types();
     test_vehicle_total_and_gain_saturate();
     test_observation_bomb_unblock_replans_from_any_progress();
+    test_required_bomb_can_preempt_adjacent_observation();
     test_common_push_prefix_ignores_intervening_moves();
     if (failures != 0) {
         printf("semantic_action_scheduler_test: FAIL (%d)\n", failures);

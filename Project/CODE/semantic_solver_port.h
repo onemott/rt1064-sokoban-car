@@ -1324,6 +1324,7 @@ private:
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
+    void apply_semantic_closure_to_fixpoint();
     bool apply_semantic_forced_pair_inference();
     bool semantic_box_has_forced_pair(int box_index) const;
     bool semantic_target_has_forced_pair(int target_index) const;
@@ -1352,6 +1353,7 @@ private:
     bool semantic_box_verified_at(point pos) const;
     bool semantic_target_verified_at(point pos) const;
     bool semantic_should_defer_bomb_for_observation() const;
+    SemanticBombDependencyEvidence semantic_known_mapping_bomb_dependency();
     bool semantic_find_enroute_box_observation(const ObservationPlan& plan,
                                                ObservationPlan* out_plan,
                                                int* out_path_index,

@@ -515,6 +515,40 @@ inline bool semantic_observation_bomb_is_related(
            observation_cost_after < observation_cost_before;
 }
 
+enum class SemanticBombDependencyEvidence : uint8_t {
+    NONE = 0,
+    REQUIRED = 1,
+    UNKNOWN = 2
+};
+
+inline bool semantic_required_bomb_preempts_adjacent_observation(
+    SemanticBombDependencyEvidence evidence,
+    bool adjacent_observation_pending) {
+    return evidence == SemanticBombDependencyEvidence::REQUIRED &&
+           adjacent_observation_pending;
+}
+
+inline int semantic_preid_cost_gate_for_dependency(
+    SemanticBombDependencyEvidence evidence,
+    int observation_cost,
+    int infinite_distance) {
+    return evidence == SemanticBombDependencyEvidence::REQUIRED
+        ? infinite_distance
+        : observation_cost;
+}
+
+inline SemanticBombDependencyEvidence
+semantic_required_bomb_dependency_evidence(int unreachable_pair_count,
+                                           int exhausted_pair_count) {
+    if (unreachable_pair_count > 0) {
+        return SemanticBombDependencyEvidence::REQUIRED;
+    }
+    if (exhausted_pair_count > 0) {
+        return SemanticBombDependencyEvidence::UNKNOWN;
+    }
+    return SemanticBombDependencyEvidence::NONE;
+}
+
 inline bool semantic_uncertain_prefix_has_consensus(
     int candidate_count,
     int successful_candidate_count,

@@ -214,6 +214,110 @@ if ($phase1Policy -notmatch
     'semantic_action_precedes_observation[\s\S]*semantic_select_phase1_action') {
     throw 'Bomb-vs-observation gates bypass the shared four-kind policy.'
 }
+if ($scheduler -notmatch 'semantic_required_bomb_preempts_adjacent_observation' -or
+    $scheduler -notmatch 'semantic_preid_cost_gate_for_dependency' -or
+    $scheduler -notmatch 'SemanticBombDependencyEvidence') {
+    throw 'Required-bomb dependency policy is missing from the shared scheduler helpers.'
+}
+
+$closureFixpointStart = $source.IndexOf(
+    'void SemanticSolver::apply_semantic_closure_to_fixpoint()')
+$closureFixpointEnd = if ($closureFixpointStart -ge 0) {
+    $source.IndexOf(
+        'bool SemanticSolver::mark_semantic_single_pair_closure(',
+        $closureFixpointStart)
+} else {
+    -1
+}
+if ($closureFixpointStart -lt 0 -or
+    $closureFixpointEnd -le $closureFixpointStart) {
+    throw 'Unable to isolate bounded semantic closure convergence.'
+}
+$closureFixpointBody = $source.Substring(
+    $closureFixpointStart,
+    $closureFixpointEnd - $closureFixpointStart)
+if ($closureFixpointBody -notmatch 'apply_semantic_closure_inference\(\)' -or
+    $closureFixpointBody -notmatch 'MAX_BOXES' -or
+    $closureFixpointBody -notmatch 'MAX_TARGETS') {
+    throw 'Semantic closure convergence is not bounded by runtime object capacity.'
+}
+
+$solveImplStart = $source.IndexOf('void SemanticSolver::solve_impl()')
+$solveImplEnd = $source.IndexOf(
+    'bool SemanticSolver::classic_decision_pair_allowed(',
+    $solveImplStart)
+if ($solveImplStart -lt 0 -or $solveImplEnd -le $solveImplStart) {
+    throw 'Unable to isolate solve_impl closure wiring.'
+}
+$solveImplBody = $source.Substring($solveImplStart, $solveImplEnd - $solveImplStart)
+$closureFixpointCalls = [regex]::Matches(
+    $solveImplBody,
+    'apply_semantic_closure_to_fixpoint\(\)').Count
+if ($closureFixpointCalls -lt 3) {
+    throw 'Semantic closure does not converge at startup, rolling selection, and camera acceptance.'
+}
+
+$phase0Start = $source.IndexOf('SDBG_LOG("[PHASE0] enter:')
+$phase0End = $source.IndexOf(
+    'if (nearest_box.x != -1)',
+    $phase0Start)
+if ($phase0Start -lt 0 -or $phase0End -le $phase0Start) {
+    throw 'Unable to isolate Phase 0 observation candidate generation.'
+}
+$phase0Body = $source.Substring($phase0Start, $phase0End - $phase0Start)
+if ($phase0Body -notmatch 'apply_semantic_closure_to_fixpoint\(\)' -or
+    $phase0Body -notmatch 'semantic_box_requires_observation') {
+    throw 'Phase 0 can still visit a topology-closed or already verified box.'
+}
+
+$startupDependencyStart = $source.IndexOf(
+    'const bool initial_required_bomb_dependency =')
+$startupDependencyEnd = $source.IndexOf(';', $startupDependencyStart)
+if ($startupDependencyStart -lt 0 -or
+    $startupDependencyEnd -le $startupDependencyStart) {
+    throw 'Unable to isolate startup required-bomb evidence.'
+}
+$startupDependency = $source.Substring(
+    $startupDependencyStart,
+    $startupDependencyEnd - $startupDependencyStart)
+if ($startupDependency -notmatch 'SemanticBombDependencyEvidence::REQUIRED' -or
+    $startupDependency -match 'perfect_matching|resource_exhausted') {
+    throw 'Startup treats incomplete or exhausted global matching as proof that a bomb is required.'
+}
+
+$preidDependencyStart = $source.IndexOf(
+    'const bool phase1_required_bomb_dependency =')
+$preidDependencyEnd = $source.IndexOf(
+    'if (has_uncertain_prefix)',
+    $preidDependencyStart)
+if ($preidDependencyStart -lt 0 -or $preidDependencyEnd -le $preidDependencyStart) {
+    throw 'Unable to isolate required-bomb pre-ID scheduling.'
+}
+$preidDependencyBody = $source.Substring(
+    $preidDependencyStart,
+    $preidDependencyEnd - $preidDependencyStart)
+if ($preidDependencyBody -notmatch 'semantic_preid_cost_gate_for_dependency' -or
+    $preidDependencyBody -notmatch 's_preid_dependency_priority' -or
+    $preidDependencyBody -notmatch 'required_bomb_dependency' -or
+    $preidDependencyBody -notmatch
+        'semantic_required_bomb_preempts_adjacent_observation') {
+    throw 'Required pre-ID bombs still use the observation-only distance gate.'
+}
+
+$phase1DependencyEnd = $source.IndexOf(';', $preidDependencyStart)
+$phase1Dependency = $source.Substring(
+    $preidDependencyStart,
+    $phase1DependencyEnd - $preidDependencyStart)
+if ($phase1Dependency -notmatch 'SemanticBombDependencyEvidence::REQUIRED' -or
+    $phase1Dependency -match 'perfect_matching|resource_exhausted') {
+    throw 'Phase 1 treats incomplete or exhausted global matching as proof that a bomb is required.'
+}
+
+if ($interleaveBody -notmatch
+        'semantic_required_bomb_preempts_adjacent_observation' -or
+    $interleaveBody -notmatch 'semantic_preid_cost_gate_for_dependency') {
+    throw 'Interleaved required bombs remain blocked by adjacent-observation priority or distance.'
+}
 
 $unblockStart = $source.IndexOf(
     'bool SemanticSolver::select_observation_bomb_candidate(')

@@ -10954,6 +10954,15 @@ bool SemanticSolver::apply_semantic_closure_inference() {
     return changed;
 }
 
+void SemanticSolver::apply_semantic_closure_to_fixpoint() {
+    const int max_passes = 2 * (MAX_BOXES + MAX_TARGETS);
+    for (int pass = 0; pass < max_passes; ++pass) {
+        if (!apply_semantic_closure_inference()) return;
+    }
+    SDBG_LOG("[OBS-CLOSURE] stop reason=iteration-limit passes=%d\n",
+             max_passes);
+}
+
 bool SemanticSolver::mark_semantic_single_pair_closure(
     int box_index,
     int target_index,
@@ -11749,6 +11758,32 @@ bool SemanticSolver::semantic_should_defer_bomb_for_observation() const {
     if (!has_unverified_box && !has_unverified_target) return false;
     if (has_adjacent_unverified) return true;
     return false;
+}
+
+SemanticBombDependencyEvidence
+SemanticSolver::semantic_known_mapping_bomb_dependency() {
+    int unreachable_pairs = 0;
+    int exhausted_pairs = 0;
+    for (int m = 0; m < mapping_count; ++m) {
+        const int box_index = get_box_index_by_map_idx(m);
+        const point box_pos = get_box_pos_by_map_idx(m);
+        const point target_pos = get_target_pos_by_map_idx(m);
+        if (box_index < 0 || box_index >= box_count ||
+            !boxes[box_index].active || box_pos.x < 0 || target_pos.x < 0 ||
+            box_reached_completion_target(box_index, box_pos)) {
+            continue;
+        }
+        const SolverSearchTermination termination =
+            subtask_reachable_by_pos(box_pos, target_pos);
+        if (termination == SolverSearchTermination::UNREACHABLE) {
+            ++unreachable_pairs;
+        } else if (termination ==
+                       SolverSearchTermination::RESOURCE_EXHAUSTED) {
+            ++exhausted_pairs;
+        }
+    }
+    return semantic_required_bomb_dependency_evidence(unreachable_pairs,
+                                                       exhausted_pairs);
 }
 
 bool SemanticSolver::semantic_find_enroute_box_observation(const ObservationPlan& plan,
@@ -16554,21 +16589,17 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
 
     bool action_taken = false;
     if (!pending_tasks.empty()) {
-        bool known_task_physically_blocked = false;
-        for (int m = 0; bomb_count > 0 && m < mapping_count; ++m) {
-            int bi = get_box_index_by_map_idx(m);
-            point bp = get_box_pos_by_map_idx(m);
-            if (bi < 0 || bi >= box_count || !boxes[bi].active ||
-                box_reached_completion_target(bi, bp)) {
-                continue;
-            }
-            if (!solve_phase2_box_route(mapping[m].box, m).success) {
-                known_task_physically_blocked = true;
-                break;
-            }
+        const SemanticBombDependencyEvidence known_dependency =
+            bomb_count > 0
+                ? semantic_known_mapping_bomb_dependency()
+                : SemanticBombDependencyEvidence::NONE;
+        const bool proven_preid_dependency =
+            known_dependency == SemanticBombDependencyEvidence::REQUIRED;
+        if (proven_preid_dependency) {
+            skip_bomb_interleave = false;
+            SDBG_LOG("[INTERLEAVE] reason=%s override=bomb-required-by-committed-pair\n",
+                       reason ? reason : "unknown");
         }
-        bool proven_preid_dependency =
-            known_task_physically_blocked && bomb_count > 0;
         bool has_unverified_object = semantic_has_unverified_objects();
         bool prefer_next_observation = false;
         bool current_observation_pending = false;
@@ -16602,6 +16633,10 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
         int optional_bomb_distance_limit = has_unverified_object
             ? next_observation_distance
             : CLASSIC_INF_COST;
+        const bool required_bomb_preempts_observation =
+            semantic_required_bomb_preempts_adjacent_observation(
+                known_dependency,
+                current_observation_pending || prefer_next_observation);
 
         SimpleVector<Task> tasks;
         bool tasks_ready = false;
@@ -16740,14 +16775,15 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
         }
 
         if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
-            if (current_observation_pending ||
-                (prefer_next_observation && !proven_preid_dependency)) {
+            if ((current_observation_pending || prefer_next_observation) &&
+                !required_bomb_preempts_observation) {
                 SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=next_observation_near\n",
                            reason ? reason : "unknown");
             } else {
                 PreIdReachabilityReport physical_ready =
                     semantic_preid_evaluate_physical_reachability();
-                if (physical_ready.perfect_matching) {
+                if (physical_ready.perfect_matching &&
+                    !proven_preid_dependency) {
                     SDBG_LOG("[INTERLEAVE] reason=%s skip=bomb reason=physical_perfect phys_reach=%d\n",
                                reason ? reason : "unknown",
                                physical_ready.reachable_count);
@@ -16757,15 +16793,21 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
         }
 
         if (!action_taken && bomb_count > 0 && !skip_bomb_interleave) {
-            if (current_observation_pending ||
-                (prefer_next_observation && !proven_preid_dependency)) {
+            if ((current_observation_pending || prefer_next_observation) &&
+                !required_bomb_preempts_observation) {
                 // Already logged above; keep observing before optional bomb work.
             } else {
                 bool global_preid_action = false;
                 bool saved_dependency_priority = s_preid_dependency_priority;
                 s_preid_dependency_priority = proven_preid_dependency;
-                bool preid_ok = semantic_preid_run_loop(&global_preid_action,
-                                                        optional_bomb_distance_limit);
+                const int preid_distance_limit =
+                    semantic_preid_cost_gate_for_dependency(
+                        known_dependency,
+                        optional_bomb_distance_limit,
+                        CLASSIC_INF_COST);
+                bool preid_ok = semantic_preid_run_loop(
+                    &global_preid_action,
+                    preid_distance_limit);
                 s_preid_dependency_priority = saved_dependency_priority;
                 if (!preid_ok) {
                     return SemanticProgressOutcome::EXECUTION_FAILED;
@@ -19402,7 +19444,7 @@ bool SemanticSolver::semantic_preid_pick_bomb_candidate(
     }
     box_push_astar_trials +=
         physical_before.active_box_count * physical_before.target_count;
-    if (physical_before.perfect_matching) {
+    if (physical_before.perfect_matching && !has_semantic_dependency) {
         SDBG_LOG("[PREID] physical ready match=%d/%d reach=%d; skip bomb preprocessing\n",
                    physical_before.matched_count,
                    physical_before.active_box_count,
@@ -21007,22 +21049,29 @@ bool SemanticSolver::semantic_preid_run_loop(bool* action_taken,
             PreIdReachabilityReport physical_before =
                 semantic_preid_evaluate_physical_reachability();
             if (physical_before.perfect_matching) {
-                solver_log("PreID ready: physical matching already feasible");
-                SDBG_LOG("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
+                if (!s_preid_dependency_priority) {
+                    solver_log("PreID ready: physical matching already feasible");
+                    SDBG_LOG("[PREID] ready reason=physical_perfect graph_match=%d/%d graph_reach=%d phys_reach=%d bombs=%d\n",
+                               before.matched_count,
+                               before.active_box_count,
+                               before.reachable_count,
+                               physical_before.reachable_count,
+                               bomb_count);
+                    return true;
+                }
+                SDBG_LOG("[PREID] continue reason=committed-pair-dependency graph_match=%d/%d phys_reach=%d\n",
                            before.matched_count,
                            before.active_box_count,
+                           physical_before.reachable_count);
+            } else {
+                SDBG_LOG("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
+                           before.matched_count,
+                           before.active_box_count,
+                           physical_before.matched_count,
+                           physical_before.active_box_count,
                            before.reachable_count,
-                           physical_before.reachable_count,
-                           bomb_count);
-                return true;
+                           physical_before.reachable_count);
             }
-            SDBG_LOG("[PREID] graph-perfect but physical-missing graph_match=%d/%d phys_match=%d/%d graph_reach=%d phys_reach=%d\n",
-                       before.matched_count,
-                       before.active_box_count,
-                       physical_before.matched_count,
-                       physical_before.active_box_count,
-                       before.reachable_count,
-                       physical_before.reachable_count);
         }
         if (bomb_count <= 0) {
             solver_log("PreID stop: no bombs left before perfect matching");
@@ -23912,6 +23961,9 @@ void SemanticSolver::solve_impl() {
                box_count,
                player.x + 1, player.y + 1);
     if (box_count > 0) {
+        if (game_mode != GAME_MODE_CLASSIC) {
+            apply_semantic_closure_to_fixpoint();
+        }
         // Find the nearest reachable box by evaluating the shortest path
         // to any free adjacent observation cell around each active box.
         point nearest_box(-1, -1);
@@ -23934,6 +23986,8 @@ void SemanticSolver::solve_impl() {
 
         for(int i=0; i<box_count; ++i) {
             if (!boxes[i].active) continue;
+            if (game_mode != GAME_MODE_CLASSIC &&
+                !semantic_box_requires_observation(i)) continue;
 
             point box_pos = boxes[i].pos;
             SimpleVector<point> neighbors = get_neighbors(box_pos);
@@ -24336,6 +24390,10 @@ void SemanticSolver::solve_impl() {
     }
     stage_done("phase0");
 #endif // PHASE0_AUTO_MODE_BY_LEVEL
+    if (game_mode != GAME_MODE_CLASSIC) {
+        apply_semantic_closure_to_fixpoint();
+        rebuild_verified_semantic_mapping(false);
+    }
     bool phase1_preid_skip_valid = false;
     uint32_t phase1_preid_skip_epoch = 0u;
 
@@ -24366,6 +24424,11 @@ void SemanticSolver::solve_impl() {
                 true,
                 &initial_optional_bomb) &&
             initial_optional_bomb.kind == SemanticActionKind::BOMB_OPTIONAL;
+        const SemanticBombDependencyEvidence initial_known_dependency =
+            semantic_known_mapping_bomb_dependency();
+        const bool initial_required_bomb_dependency =
+            initial_known_dependency ==
+                SemanticBombDependencyEvidence::REQUIRED;
         SemanticPhase1ActionSet initial_actions;
         initial_actions.observation.kind = SemanticActionKind::OBSERVE;
         initial_actions.observation.feasible = initial_observation_reachable;
@@ -24408,7 +24471,8 @@ void SemanticSolver::solve_impl() {
                            : CLASSIC_INF_COST,
                        initial_preid_cost_gate);
         }
-        if (initial_phase1_selected.kind ==
+        if (!initial_required_bomb_dependency &&
+            initial_phase1_selected.kind ==
                 SemanticActionKind::BOMB_OPTIONAL) {
             if (!execute_observation_bomb_candidate(
                     initial_optional_bomb,
@@ -24418,11 +24482,21 @@ void SemanticSolver::solve_impl() {
             }
             preid_action_taken = true;
         } else {
+            const bool saved_dependency_priority =
+                s_preid_dependency_priority;
+            s_preid_dependency_priority = initial_required_bomb_dependency;
+            const int initial_preid_gate =
+                semantic_preid_cost_gate_for_dependency(
+                    initial_known_dependency,
+                    initial_preid_cost_gate,
+                    CLASSIC_INF_COST);
             if (!semantic_preid_run_loop(&preid_action_taken,
-                                         initial_preid_cost_gate)) {
+                                         initial_preid_gate)) {
+                s_preid_dependency_priority = saved_dependency_priority;
                 stage_abort("preid");
                 return;
             }
+            s_preid_dependency_priority = saved_dependency_priority;
         }
         if (!preid_action_taken && !phase1_action_cost_gate) {
             phase1_preid_skip_valid = true;
@@ -24439,7 +24513,8 @@ void SemanticSolver::solve_impl() {
         while(true) {
             if (!dry_run && !g_demo_enabled) { SDBG_LOG("[OBS-P1] demo disabled, abort Phase 1\n"); stage_abort("phase1"); return; }
 
-            apply_semantic_closure_inference();
+            apply_semantic_closure_to_fixpoint();
+            rebuild_verified_semantic_mapping(false);
             ObservationPlan plan;
             if (!plan_next_semantic_observation(&plan) || !plan.exists) {
                 if (!semantic_verified_counts_closed()) {
@@ -24590,8 +24665,19 @@ void SemanticSolver::solve_impl() {
             const int phase1_action_distance_gate = phase1_selected.feasible
                 ? phase1_selected.total_vehicle_distance
                 : observation_action_distance;
+            SemanticBombDependencyEvidence phase1_known_dependency =
+                SemanticBombDependencyEvidence::NONE;
+            bool phase1_required_bomb_dependency = false;
+            if (bomb_count > 0) {
+                phase1_known_dependency =
+                    semantic_known_mapping_bomb_dependency();
+                phase1_required_bomb_dependency =
+                    phase1_known_dependency ==
+                        SemanticBombDependencyEvidence::REQUIRED;
+            }
 
-            if (phase1_selected.kind == SemanticActionKind::BOMB_OPTIONAL) {
+            if (!phase1_required_bomb_dependency &&
+                phase1_selected.kind == SemanticActionKind::BOMB_OPTIONAL) {
                 if (!execute_observation_bomb_candidate(optional_bomb, plan)) {
                     solver_log("Phase 1 optional bomb aborted: %s",
                                last_action_status);
@@ -24605,7 +24691,20 @@ void SemanticSolver::solve_impl() {
             if (bomb_count > 0) {
                 const uint32_t current_preid_epoch =
                     semantic_planning_committed_epoch();
-                if (semantic_should_defer_bomb_for_observation()) {
+                bool defer_bomb_for_observation =
+                    semantic_should_defer_bomb_for_observation();
+                if (defer_bomb_for_observation) {
+                    const bool required_preemption =
+                        semantic_required_bomb_preempts_adjacent_observation(
+                            phase1_known_dependency,
+                            true);
+                    defer_bomb_for_observation = !required_preemption;
+                    if (!defer_bomb_for_observation) {
+                        SDBG_LOG("[ROLL] override=required-bomb-before-observe known_dependency=%d\n",
+                                   (int)phase1_known_dependency);
+                    }
+                }
+                if (defer_bomb_for_observation) {
                     SDBG_LOG("[ROLL] skip=preid-before-observe reason=local-observation obs_cost=%d gate=%d\n",
                                observation_action_distance,
                                phase1_action_distance_gate);
@@ -24613,23 +24712,41 @@ void SemanticSolver::solve_impl() {
                     phase1_preid_skip_epoch == current_preid_epoch) {
                     // Topology has not changed since the last failed pre-ID scan.
                 } else {
-                    PreIdReachabilityReport phase1_physical =
+                    const PreIdReachabilityReport phase1_physical =
                         semantic_preid_evaluate_physical_reachability();
                     SDBG_LOG("[SCHED4] phase=recognition base=%s distance=%d physical_complete=%d lane=%s\n",
                                semantic_action_kind_name(phase1_selected.kind),
                                phase1_action_distance_gate,
                                phase1_physical.perfect_matching ? 1 : 0,
-                               phase1_physical.perfect_matching
-                                   ? "residual"
-                                   : "required");
-                    if (!phase1_physical.perfect_matching) {
-                        int preid_cost_gate = phase1_action_distance_gate;
+                               phase1_required_bomb_dependency
+                                   ? "committed-required"
+                                   : (phase1_physical.perfect_matching
+                                          ? "residual"
+                                          : "global-incomplete"));
+                    if (!phase1_physical.perfect_matching ||
+                        phase1_known_dependency ==
+                            SemanticBombDependencyEvidence::REQUIRED) {
+                        const bool required_bomb_dependency =
+                            phase1_required_bomb_dependency;
+                        int preid_cost_gate =
+                            semantic_preid_cost_gate_for_dependency(
+                                phase1_known_dependency,
+                                phase1_action_distance_gate,
+                                CLASSIC_INF_COST);
                         bool preid_action_taken = false;
+                        const bool saved_dependency_priority =
+                            s_preid_dependency_priority;
+                        s_preid_dependency_priority =
+                            required_bomb_dependency;
                         if (!semantic_preid_run_loop(&preid_action_taken,
                                                      preid_cost_gate)) {
+                            s_preid_dependency_priority =
+                                saved_dependency_priority;
                             stage_abort("preid");
                             return;
                         }
+                        s_preid_dependency_priority =
+                            saved_dependency_priority;
                         if (preid_action_taken) {
                             SDBG_LOG("[ROLL] action=preid-before-observe obs_cost=%d gate=%d\n",
                                        observation_action_distance,
@@ -24876,7 +24993,7 @@ void SemanticSolver::solve_impl() {
                     stage_abort("phase1");
                     return;
                 }
-                apply_semantic_closure_inference();
+                apply_semantic_closure_to_fixpoint();
                 ++phase1_observed_count;
                 solver_log("ID: %c", incoming_id);
                 rt_snprintf(last_action_status, sizeof(last_action_status), "P1 ID: %c", incoming_id);
