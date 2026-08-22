@@ -75,6 +75,36 @@
   HIT/FAIL 更新本轮 Classic 计时状态，缓存条目发布使用 `valid=false -> copy -> valid=true`。
 - [x] 流程/结构 5 路对称：Classic 正式/SDBG 共用同一完整状态查表和统一执行器；Semantic、
   Bomb、识别、返航及原 Classic 通用 fallback 未分叉，缓存 miss 完整回落原流程。
+## Semantic 完整识别后缀车辆总路程仲裁 - 2026-08-23
+
+### Changed
+
+- 识别调度不再默认立即执行未知目标的共同安全前缀；当已确认箱的完整推进路线
+  能安全完成且完整车辆总路程严格更短时，优先完成该箱，避免已接近终点的箱子被
+  不必要的识别前缀打断。
+- 检查点代价统一包含“当前推进车辆路程 + 下一次观察路程 + 推进后剩余已知箱的
+  车辆路程”，使用现有事务保护的 bounded Phase 2 后缀评估，不引入地图、坐标或
+  测试夹具特判。
+- 完整后缀不可达、等距或变长时仍执行安全未知前缀；所有动作继续进入统一
+  `execute_plan_step_by_step()` 执行链。
+
+### Verification
+
+- `verify_semantic_scheduler_neutrality.ps1`：PASS。
+- `verify_semantic_performance_source.ps1`：PASS。
+- `git diff --check`：PASS。
+- 本轮未进行新的 COM/SDBG 板端 A/B 路径测量；已有识别地图距离基线仍以历史日志为准，
+  新增路径长度变化需下载后使用同一起点和同一地图复测确认。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：新增代价仅累加车辆格距，未修改路程权重、炸弹半径或运动参数。
+- [x] helper 选档正确：后缀评估复用既有 Phase 2 规划 helper，未改变 profile、bucket、
+  direction 或虚拟车头输入。
+- [x] global 残留：后缀状态通过 `SolverPlanningStateTransaction` 事务恢复，无新增跨任务
+  global 残留。
+- [x] 流程/结构 5 路对称：完整路线和未知前缀最终都走统一调度与执行入口，未分叉
+  Classic/Semantic/Bomb 执行器。
 
 ## Classic 大集合可选搜索统一时限 - 2026-08-22
 

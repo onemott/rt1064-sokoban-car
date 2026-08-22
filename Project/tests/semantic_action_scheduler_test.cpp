@@ -131,6 +131,25 @@ void test_known_pair_selects_any_safe_push_checkpoint() {
            "an equal completion total keeps the earlier safe checkpoint");
 }
 
+void test_checkpoint_includes_remaining_vehicle_work() {
+    SemanticPushCheckpointRank prefix;
+    prefix.feasible = true;
+    prefix.action_distance = 2;
+    prefix.observation_tail = 1;
+    prefix.remaining_vehicle_distance = 12;
+
+    SemanticPushCheckpointRank complete;
+    complete.feasible = true;
+    complete.completes_pair = true;
+    complete.action_distance = 7;
+    complete.observation_tail = 0;
+    complete.remaining_vehicle_distance = 2;
+
+    expect(semantic_push_checkpoint_better(
+               complete, prefix, 999999),
+           "completion can win when its full remaining vehicle route is shorter");
+}
+
 void test_unrelated_action_kinds_use_neutral_tie_breaks() {
     const SemanticActionRank push = rank(
         SemanticActionKind::PUSH_BOX, 10, 30, 2, 4);
@@ -549,6 +568,7 @@ int main() {
     test_progress_outcome_preserves_failure_and_allows_repetition();
     test_known_pair_completion_uses_observation_tail_distance();
     test_known_pair_selects_any_safe_push_checkpoint();
+    test_checkpoint_includes_remaining_vehicle_work();
     test_unrelated_action_kinds_use_neutral_tie_breaks();
     test_bomb_priority_requires_a_matching_object_relationship();
     test_observation_bomb_relationship_uses_the_current_object();

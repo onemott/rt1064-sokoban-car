@@ -188,6 +188,10 @@ struct SemanticPushCheckpointRank {
     bool completes_pair;
     int action_distance;
     int observation_tail;
+    /* Cost of the still-pending known work after this checkpoint.  Keeping
+     * this separate from observation_tail lets recognition and vehicle route
+     * costs remain visible while comparing complete and partial pushes. */
+    int remaining_vehicle_distance;
     int action_count;
     int stable_order;
 
@@ -196,6 +200,7 @@ struct SemanticPushCheckpointRank {
           completes_pair(false),
           action_distance(0),
           observation_tail(0),
+          remaining_vehicle_distance(0),
           action_count(0),
           stable_order(0) {}
 };
@@ -275,8 +280,12 @@ inline int semantic_vehicle_total(int immediate_distance,
 inline int semantic_push_checkpoint_total(
     const SemanticPushCheckpointRank& rank,
     int infinite_distance) {
-    return semantic_vehicle_total(rank.action_distance,
-                                  rank.observation_tail,
+    const int action_and_observation = semantic_vehicle_total(
+        rank.action_distance,
+        rank.observation_tail,
+        infinite_distance);
+    return semantic_vehicle_total(action_and_observation,
+                                  rank.remaining_vehicle_distance,
                                   infinite_distance);
 }
 

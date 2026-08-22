@@ -16271,6 +16271,39 @@ bool SemanticSolver::semantic_observation_tail_after_box_progress(
     return reachable;
 }
 
+int SemanticSolver::semantic_remaining_vehicle_cost_after_box_progress(
+    const SimpleVector<int>& pending_tasks,
+    int map_idx,
+    point changed_box_pos,
+    point changed_player) {
+    if (map_idx < 0 || map_idx >= mapping_count ||
+        changed_box_pos.x < 0 || changed_box_pos.y < 0 ||
+        changed_player.x < 0 || changed_player.y < 0) {
+        return CLASSIC_INF_COST;
+    }
+
+    const int box_idx = get_box_index_by_map_idx(map_idx);
+    if (box_idx < 0 || box_idx >= box_count) return CLASSIC_INF_COST;
+
+    /* Reuse the bounded phase-2 suffix evaluator so complete and partial
+     * checkpoints are priced in the same vehicle-distance units.  The
+     * transaction inside estimate_phase2_after_task_cost restores the live
+     * state on every exit, including failed route probes. */
+    SubtaskResult progress = {
+        true,
+        mapping[map_idx].box,
+        map_idx,
+        changed_box_pos,
+        SimpleVector<Action>(0),
+        changed_player};
+    const int remaining = estimate_phase2_after_task_cost(
+        pending_tasks,
+        map_idx,
+        progress,
+        RT_NULL);
+    return remaining < 0 ? CLASSIC_INF_COST : remaining;
+}
+
 bool SemanticSolver::semantic_box_prefix_preserves_known_reachability(
     const SimpleVector<int>& pending_tasks,
     int changed_map_idx,
@@ -16533,6 +16566,8 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
         bool prefer_next_observation = false;
         bool current_observation_pending = false;
         int next_observation_distance = CLASSIC_INF_COST;
+        UncertainBoxPrefixPlan uncertain_prefix;
+        bool have_uncertain_prefix = false;
         if (allow_box_push && has_unverified_object) {
             ObservationPlan next_obs;
             if (plan_next_semantic_observation(&next_obs) && next_obs.exists) {
@@ -16777,15 +16812,10 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
         }
 
         if (!action_taken && allow_box_push && !prefer_next_observation) {
-            UncertainBoxPrefixPlan uncertain_prefix;
-            if (semantic_select_uncertain_box_prefix(next_observation_distance,
-                                                     &uncertain_prefix)) {
-                if (!semantic_execute_uncertain_box_prefix(reason,
-                                                           uncertain_prefix)) {
-                    return SemanticProgressOutcome::EXECUTION_FAILED;
-                }
-                action_taken = true;
-            }
+            have_uncertain_prefix =
+                semantic_select_uncertain_box_prefix(
+                    next_observation_distance,
+                    &uncertain_prefix);
         }
 
         if (!action_taken && allow_box_push && has_unverified_object &&
@@ -16863,6 +16893,16 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                     checkpoint.action_distance =
                         score_vehicle_grid_distance(candidate_path);
                     checkpoint.observation_tail = observation_tail;
+                    checkpoint.remaining_vehicle_distance =
+                        semantic_remaining_vehicle_cost_after_box_progress(
+                            pending_tasks,
+                            selected.map_idx,
+                            candidate_box,
+                            candidate_player);
+                    if (checkpoint.remaining_vehicle_distance >=
+                        CLASSIC_INF_COST) {
+                        continue;
+                    }
                     checkpoint.action_count = candidate_path.size;
                     checkpoint.stable_order = ai;
                     if (semantic_push_checkpoint_better(
@@ -16876,7 +16916,25 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                     }
                 }
 
-                if (selected_checkpoint.feasible) {
+                bool execute_known_checkpoint =
+                    selected_checkpoint.feasible;
+                if (execute_known_checkpoint && have_uncertain_prefix) {
+                    /* An unknown-target prefix has no exact residual route
+                     * yet, so it is deliberately compared as a conservative
+                     * current-action plus next-observation bound.  A known
+                     * pair only preempts it when the known pair completes and
+                     * its fully priced suffix is no longer. */
+                    execute_known_checkpoint =
+                        selected_checkpoint.completes_pair &&
+                        semantic_push_checkpoint_total(
+                            selected_checkpoint,
+                            CLASSIC_INF_COST) <
+                        semantic_vehicle_total(
+                            uncertain_prefix.vehicle_distance,
+                            next_observation_distance,
+                            CLASSIC_INF_COST);
+                }
+                if (execute_known_checkpoint) {
                     const int selected_distance =
                         selected_checkpoint.action_distance;
                     int enroute_pushes = 0;
@@ -16936,6 +16994,15 @@ SemanticProgressOutcome SemanticSolver::semantic_try_interleaved_progress(
                     }
                 }
             }
+        }
+
+        if (!action_taken && have_uncertain_prefix) {
+            if (!semantic_execute_uncertain_box_prefix(
+                    reason,
+                    uncertain_prefix)) {
+                return SemanticProgressOutcome::EXECUTION_FAILED;
+            }
+            action_taken = true;
         }
     }
 

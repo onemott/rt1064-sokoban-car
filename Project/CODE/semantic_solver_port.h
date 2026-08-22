@@ -1131,6 +1131,11 @@ private:
         point changed_box_pos,
         point changed_player,
         int* tail_cost);
+    int semantic_remaining_vehicle_cost_after_box_progress(
+        const SimpleVector<int>& pending_tasks,
+        int map_idx,
+        point changed_box_pos,
+        point changed_player);
     bool semantic_box_prefix_preserves_known_reachability(const SimpleVector<int>& pending_tasks,
                                                            int changed_map_idx,
                                                            point changed_box_pos,
