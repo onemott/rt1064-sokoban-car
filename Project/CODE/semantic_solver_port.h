@@ -877,6 +877,10 @@ private:
         int route_order;
         int dependency_gain;
         bool used_direct_route;
+        /* Optional gain routes are evaluated as a real blast transaction.
+         * Completion-prefix shortcuts may only replace routes that do not
+         * carry this contract. */
+        bool require_explosion;
         SubtaskResult result;
 
         BombRouteSelection()
@@ -892,6 +896,7 @@ private:
               route_order(CLASSIC_INF_COST),
               dependency_gain(0),
               used_direct_route(false),
+              require_explosion(false),
               result{false, 0, -1, point(), SimpleVector<Action>(0), point()} {}
     };
 

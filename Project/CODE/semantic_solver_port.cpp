@@ -3,6 +3,50 @@
 #include "any_angle_route_policy.h"
 #include "classic_route_policy.h"
 #include "task_spanning_execution.h"
+
+/* Runtime route reuse.  This is deliberately a full-state cache, not a map
+ * answer table: walls, vehicle pose, every object position/occupancy and the
+ * requested active/free index order all participate in the key. */
+#define CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY 32
+struct ClassicRouteRuntimeCacheEntry {
+    bool valid;
+    uint32_t layout_id;
+    uint8_t rows;
+    uint8_t cols;
+    uint8_t selector_kind;
+    uint8_t horizon;
+    uint8_t root_n;
+    uint8_t mode;
+    uint32_t root_signature;
+    point player_pos;
+    uint8_t box_count;
+    point box_pos[MAX_BOXES];
+    bool box_active[MAX_BOXES];
+    uint8_t target_count;
+    point target_pos[MAX_TARGETS];
+    bool target_occupied[MAX_TARGETS];
+    uint8_t bomb_count;
+    point bomb_pos[MAX_BOXES];
+    uint8_t active_count;
+    uint8_t active_indices[MAX_BOXES];
+    uint8_t free_count;
+    uint8_t free_indices[MAX_TARGETS];
+    bool direct_rewrite;
+    bool found;
+    int box_slot;
+    int target_slot;
+    int immediate_distance;
+    int immediate_vehicle_turns;
+    int immediate_box_route_penalty;
+    int immediate_mixed_score;
+    int total_distance;
+    int total_vehicle_turns;
+    int total_box_route_penalty;
+    int total_mixed_score;
+};
+AT_SDRAM_SECTION(static ClassicRouteRuntimeCacheEntry
+    classic_joint_route_cache[CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY]);
+static int classic_joint_route_cache_next = 0;
 #include "buzzer.h"
 #include "fault_monitor.h"
 #include "serial_uart.h"
@@ -5173,6 +5217,7 @@ bool SemanticSolver::try_chain_bomb_unlock(int box_idx, const char* reason) {
                wall0.x, wall0.y, wall0.x + 1, wall0.y + 1,
                boxes[box_idx].id);
 
+    selected_route.require_explosion = true;
     if (!execute_bomb_route(selected_route)) {
         solver_log("Chain bomb step 1 failed (execute_bomb_route): %s", last_action_status);
         return false;
@@ -16909,7 +16954,7 @@ bool SemanticSolver::execute_bomb_route(const BombRouteSelection& route,
     int best_score = route.route_score;
     int best_cost = route.route_cost;
     const SubtaskResult& best_res = route.result;
-    if (game_mode == GAME_MODE_CLASSIC) {
+    if (game_mode == GAME_MODE_CLASSIC && !route.require_explosion) {
         const ResidualGainResult completion_prefix =
             classic_try_bomb_route_completion_prefix(route);
         if (completion_prefix == ResidualGainResult::EXECUTION_FAILED) {
@@ -25821,6 +25866,61 @@ bool SemanticSolver::classic_select_joint_route(
         return false;
     }
 
+    const uint32_t layout_id = solver_cache_sync_layout(rows, cols, grid);
+    auto runtime_cache_matches = [&](const ClassicRouteRuntimeCacheEntry& entry) {
+        if (!entry.valid || entry.layout_id != layout_id ||
+            entry.rows != rows || entry.cols != cols ||
+            entry.selector_kind != 0 || entry.horizon != 0 ||
+            entry.root_n != 0 || entry.root_signature != 0 ||
+            entry.mode != (uint8_t)game_mode ||
+            entry.player_pos != player ||
+            entry.box_count != (uint8_t)box_count ||
+            entry.target_count != (uint8_t)target_count ||
+            entry.bomb_count != (uint8_t)bomb_count ||
+            entry.active_count != (uint8_t)nb ||
+            entry.free_count != (uint8_t)nt ||
+            entry.direct_rewrite != s_enable_subtask_direct_l_rewrite) {
+            return false;
+        }
+        for (int i = 0; i < box_count; ++i) {
+            if (entry.box_pos[i] != boxes[i].pos ||
+                entry.box_active[i] != boxes[i].active) return false;
+        }
+        for (int i = 0; i < target_count; ++i) {
+            if (entry.target_pos[i] != targets[i].pos ||
+                entry.target_occupied[i] != classic_target_occupied[i]) {
+                return false;
+            }
+        }
+        for (int i = 0; i < bomb_count; ++i) {
+            if (entry.bomb_pos[i] != bombs[i]) return false;
+        }
+        for (int i = 0; i < nb; ++i) {
+            if (entry.active_indices[i] != (uint8_t)box_indices[i]) return false;
+        }
+        for (int i = 0; i < nt; ++i) {
+            if (entry.free_indices[i] != (uint8_t)target_indices[i]) return false;
+        }
+        return true;
+    };
+    for (int ci = 0; ci < CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY; ++ci) {
+        const ClassicRouteRuntimeCacheEntry& entry = classic_joint_route_cache[ci];
+        if (!runtime_cache_matches(entry)) continue;
+        selected->found = entry.found;
+        selected->box_slot = entry.box_slot;
+        selected->target_slot = entry.target_slot;
+        selected->immediate_distance = entry.immediate_distance;
+        selected->immediate_vehicle_turns = entry.immediate_vehicle_turns;
+        selected->immediate_box_route_penalty = entry.immediate_box_route_penalty;
+        selected->immediate_mixed_score = entry.immediate_mixed_score;
+        selected->total_distance = entry.total_distance;
+        selected->total_vehicle_turns = entry.total_vehicle_turns;
+        selected->total_box_route_penalty = entry.total_box_route_penalty;
+        selected->total_mixed_score = entry.total_mixed_score;
+        SDBG_LOG("[CLASSIC-JOINT-CACHE] hit kind=exact boxes=%d targets=%d\n", nb, nt);
+        return selected->found;
+    }
+
     SimpleVector<ClassicJointMemoEntry> memo;
     ClassicJointCost choice = classic_evaluate_joint_sequence(memo);
     if (!choice.feasible || choice.first_box_index < 0 ||
@@ -25851,6 +25951,47 @@ bool SemanticSolver::classic_select_joint_route(
     selected->total_vehicle_turns = choice.vehicle_turns;
     selected->total_box_route_penalty = choice.box_route_penalty;
     selected->total_mixed_score = choice.mixed_score;
+    ClassicRouteRuntimeCacheEntry& cache_entry =
+        classic_joint_route_cache[classic_joint_route_cache_next];
+    classic_joint_route_cache_next =
+        (classic_joint_route_cache_next + 1) % CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY;
+    memset(&cache_entry, 0, sizeof(cache_entry));
+    cache_entry.valid = true;
+    cache_entry.layout_id = layout_id;
+    cache_entry.rows = (uint8_t)rows;
+    cache_entry.cols = (uint8_t)cols;
+    cache_entry.selector_kind = 0;
+    cache_entry.horizon = 0;
+    cache_entry.mode = (uint8_t)game_mode;
+    cache_entry.player_pos = player;
+    cache_entry.box_count = (uint8_t)box_count;
+    cache_entry.target_count = (uint8_t)target_count;
+    cache_entry.bomb_count = (uint8_t)bomb_count;
+    cache_entry.active_count = (uint8_t)nb;
+    cache_entry.free_count = (uint8_t)nt;
+    cache_entry.direct_rewrite = s_enable_subtask_direct_l_rewrite;
+    for (int i = 0; i < box_count; ++i) {
+        cache_entry.box_pos[i] = boxes[i].pos;
+        cache_entry.box_active[i] = boxes[i].active;
+    }
+    for (int i = 0; i < target_count; ++i) {
+        cache_entry.target_pos[i] = targets[i].pos;
+        cache_entry.target_occupied[i] = classic_target_occupied[i];
+    }
+    for (int i = 0; i < bomb_count; ++i) cache_entry.bomb_pos[i] = bombs[i];
+    for (int i = 0; i < nb; ++i) cache_entry.active_indices[i] = (uint8_t)box_indices[i];
+    for (int i = 0; i < nt; ++i) cache_entry.free_indices[i] = (uint8_t)target_indices[i];
+    cache_entry.found = selected->found;
+    cache_entry.box_slot = selected->box_slot;
+    cache_entry.target_slot = selected->target_slot;
+    cache_entry.immediate_distance = selected->immediate_distance;
+    cache_entry.immediate_vehicle_turns = selected->immediate_vehicle_turns;
+    cache_entry.immediate_box_route_penalty = selected->immediate_box_route_penalty;
+    cache_entry.immediate_mixed_score = selected->immediate_mixed_score;
+    cache_entry.total_distance = selected->total_distance;
+    cache_entry.total_vehicle_turns = selected->total_vehicle_turns;
+    cache_entry.total_box_route_penalty = selected->total_box_route_penalty;
+    cache_entry.total_mixed_score = selected->total_mixed_score;
     return true;
 }
 
@@ -26211,6 +26352,70 @@ bool SemanticSolver::classic_select_bounded_route(
 
     const int depth = classic_route_horizon_depth(
         nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE);
+    uint32_t root_signature = 2166136261u;
+    root_signature = (root_signature ^ (uint32_t)root_n) * 16777619u;
+    for (int i = 0; i < root_n * root_n; ++i) {
+        root_signature = (root_signature ^ (uint32_t)root_cost[i]) * 16777619u;
+    }
+    for (int i = 0; i < root_n; ++i) {
+        root_signature = (root_signature ^ (uint32_t)(root_assignment[i] + 2)) * 16777619u;
+    }
+    const uint32_t layout_id = solver_cache_sync_layout(rows, cols, grid);
+    auto runtime_cache_matches = [&](const ClassicRouteRuntimeCacheEntry& entry) {
+        if (!entry.valid || entry.layout_id != layout_id ||
+            entry.rows != rows || entry.cols != cols ||
+            entry.selector_kind != 1 || entry.horizon != (uint8_t)depth ||
+            entry.root_n != (uint8_t)root_n ||
+            entry.root_signature != root_signature ||
+            entry.mode != (uint8_t)game_mode ||
+            entry.player_pos != player ||
+            entry.box_count != (uint8_t)box_count ||
+            entry.target_count != (uint8_t)target_count ||
+            entry.bomb_count != (uint8_t)bomb_count ||
+            entry.active_count != (uint8_t)nb ||
+            entry.free_count != (uint8_t)nt ||
+            entry.direct_rewrite != s_enable_subtask_direct_l_rewrite) {
+            return false;
+        }
+        for (int i = 0; i < box_count; ++i) {
+            if (entry.box_pos[i] != boxes[i].pos ||
+                entry.box_active[i] != boxes[i].active) return false;
+        }
+        for (int i = 0; i < target_count; ++i) {
+            if (entry.target_pos[i] != targets[i].pos ||
+                entry.target_occupied[i] != classic_target_occupied[i]) {
+                return false;
+            }
+        }
+        for (int i = 0; i < bomb_count; ++i) {
+            if (entry.bomb_pos[i] != bombs[i]) return false;
+        }
+        for (int i = 0; i < nb; ++i) {
+            if (entry.active_indices[i] != (uint8_t)box_indices[i]) return false;
+        }
+        for (int i = 0; i < nt; ++i) {
+            if (entry.free_indices[i] != (uint8_t)target_indices[i]) return false;
+        }
+        return true;
+    };
+    for (int ci = 0; ci < CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY; ++ci) {
+        const ClassicRouteRuntimeCacheEntry& entry = classic_joint_route_cache[ci];
+        if (!runtime_cache_matches(entry)) continue;
+        selected->found = entry.found;
+        selected->box_slot = entry.box_slot;
+        selected->target_slot = entry.target_slot;
+        selected->immediate_distance = entry.immediate_distance;
+        selected->immediate_vehicle_turns = entry.immediate_vehicle_turns;
+        selected->immediate_box_route_penalty = entry.immediate_box_route_penalty;
+        selected->immediate_mixed_score = entry.immediate_mixed_score;
+        selected->total_distance = entry.total_distance;
+        selected->total_vehicle_turns = entry.total_vehicle_turns;
+        selected->total_box_route_penalty = entry.total_box_route_penalty;
+        selected->total_mixed_score = entry.total_mixed_score;
+        SDBG_LOG("[CLASSIC-JOINT-CACHE] hit kind=bounded boxes=%d targets=%d depth=%d\n",
+                 nb, nt, depth);
+        return selected->found;
+    }
     ClassicJointCost choice = classic_evaluate_bounded_sequence(
         depth,
         box_indices, nb,
@@ -26245,6 +26450,49 @@ bool SemanticSolver::classic_select_bounded_route(
     selected->total_vehicle_turns = choice.vehicle_turns;
     selected->total_box_route_penalty = choice.box_route_penalty;
     selected->total_mixed_score = choice.mixed_score;
+    ClassicRouteRuntimeCacheEntry& cache_entry =
+        classic_joint_route_cache[classic_joint_route_cache_next];
+    classic_joint_route_cache_next =
+        (classic_joint_route_cache_next + 1) % CLASSIC_ROUTE_RUNTIME_CACHE_CAPACITY;
+    memset(&cache_entry, 0, sizeof(cache_entry));
+    cache_entry.valid = true;
+    cache_entry.layout_id = layout_id;
+    cache_entry.rows = (uint8_t)rows;
+    cache_entry.cols = (uint8_t)cols;
+    cache_entry.selector_kind = 1;
+    cache_entry.horizon = (uint8_t)depth;
+    cache_entry.root_n = (uint8_t)root_n;
+    cache_entry.root_signature = root_signature;
+    cache_entry.mode = (uint8_t)game_mode;
+    cache_entry.player_pos = player;
+    cache_entry.box_count = (uint8_t)box_count;
+    cache_entry.target_count = (uint8_t)target_count;
+    cache_entry.bomb_count = (uint8_t)bomb_count;
+    cache_entry.active_count = (uint8_t)nb;
+    cache_entry.free_count = (uint8_t)nt;
+    cache_entry.direct_rewrite = s_enable_subtask_direct_l_rewrite;
+    for (int i = 0; i < box_count; ++i) {
+        cache_entry.box_pos[i] = boxes[i].pos;
+        cache_entry.box_active[i] = boxes[i].active;
+    }
+    for (int i = 0; i < target_count; ++i) {
+        cache_entry.target_pos[i] = targets[i].pos;
+        cache_entry.target_occupied[i] = classic_target_occupied[i];
+    }
+    for (int i = 0; i < bomb_count; ++i) cache_entry.bomb_pos[i] = bombs[i];
+    for (int i = 0; i < nb; ++i) cache_entry.active_indices[i] = (uint8_t)box_indices[i];
+    for (int i = 0; i < nt; ++i) cache_entry.free_indices[i] = (uint8_t)target_indices[i];
+    cache_entry.found = selected->found;
+    cache_entry.box_slot = selected->box_slot;
+    cache_entry.target_slot = selected->target_slot;
+    cache_entry.immediate_distance = selected->immediate_distance;
+    cache_entry.immediate_vehicle_turns = selected->immediate_vehicle_turns;
+    cache_entry.immediate_box_route_penalty = selected->immediate_box_route_penalty;
+    cache_entry.immediate_mixed_score = selected->immediate_mixed_score;
+    cache_entry.total_distance = selected->total_distance;
+    cache_entry.total_vehicle_turns = selected->total_vehicle_turns;
+    cache_entry.total_box_route_penalty = selected->total_box_route_penalty;
+    cache_entry.total_mixed_score = selected->total_mixed_score;
     return true;
 }
 
@@ -28522,6 +28770,7 @@ bool SemanticSolver::classic_try_path_bomb_unblock(const int* box_indices, int n
              best_route.actual_wall.x + 1,
              best_route.actual_wall.y + 1,
              best_route.route_distance);
+    best_route.require_explosion = true;
     if (!execute_bomb_route(best_route)) return false;
     capture_replay_frame();
     print_grid();
@@ -28555,12 +28804,10 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
         }
         base_total += c;
     }
-    bool is_plain_gain = (reason && strcmp(reason, "gain") == 0);
-    if (is_plain_gain &&
-        base_feasible &&
-        base_total < CLASSIC_BOMB_GAIN_MIN_BASE_TOTAL) {
-        return false;
-    }
+    /* The bomb candidate must be compared with the complete current route,
+     * even when that route is already short.  A direct completion is only a
+     * competing candidate, never a proof that an earlier blast cannot reduce
+     * the total vehicle distance. */
 
     struct BombWallCandidate {
         point wall;
@@ -28675,8 +28922,17 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
                     eval_delta = &local_delta;
                 }
             }
+            /* Decision-graph deltas are an acceleration path.  A wall can be
+             * absent from the compact graph while still changing the physical
+             * box route, so fall back to the full post-blast assignment below.
+             */
             if (!eval_delta || !eval_delta->valid || eval_delta->edge_count <= 0) {
-                continue;
+                eval_delta = RT_NULL;
+                if (debug_stats) {
+                    SDBG_LOG("[CLASSIC-BOMB] delta-miss wall=(%d,%d), fallback=physical\n",
+                             route.actual_wall.x + 1,
+                             route.actual_wall.y + 1);
+                }
             }
         }
 
@@ -28774,6 +29030,9 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
                best_route.actual_wall.y + 1,
                best_gain, best_after_total);
 
+    /* This candidate was selected because the complete route includes the
+     * blast distance. Do not replace that transaction with a completion
+     * prefix when it reaches the executor. */
     SDBG_LOG("[BOMBEXEC] source=classic-gain reason=%s wall0=(%d,%d) wall1=(%d,%d) gain=%d total_distance=%d after=%d\n",
                reason ? reason : "unknown",
                best_route.actual_wall.x,
@@ -28783,6 +29042,7 @@ bool SemanticSolver::classic_try_bomb_gain_unblock(const int* box_indices, int n
                best_gain,
                best_total_vehicle_distance,
                best_after_total);
+    best_route.require_explosion = true;
     if (!execute_bomb_route(best_route)) return false;
     capture_replay_frame();
     print_grid();
@@ -29368,6 +29628,7 @@ bool SemanticSolver::classic_try_bomb_unblock_assignment(const int* box_indices,
                best_total_vehicle_distance,
                best_total,
                best_removed_count);
+    best_route.require_explosion = true;
     if (!execute_bomb_route(best_route)) {
         return false;
     }
@@ -30110,6 +30371,7 @@ bool SemanticSolver::classic_solve_greedy() {
                  best_after,
                  best_route.route_distance,
                  best_total_vehicle_distance);
+        best_route.require_explosion = true;
         if (!flush_deferred_safe_prefix() ||
             !execute_bomb_route(best_route)) return false;
         capture_replay_frame();
@@ -32253,6 +32515,7 @@ bool SemanticSolver::classic_solve_greedy() {
                          best_total_vehicle_distance,
                          best_after,
                          best_removed);
+                best_route.require_explosion = true;
                 if (!flush_deferred_safe_prefix() ||
                     !execute_bomb_route(best_route)) return false;
                 capture_replay_frame();
@@ -32361,7 +32624,6 @@ bool SemanticSolver::classic_solve_greedy() {
                     }
                 }
                 if (!plain_gain_cooldown &&
-                    !prefer_plain_complete_over_gain &&
                     classic_try_bomb_gain_unblock(box_indices, nb, tgt_indices, nt,
                                                   cost, n, edge_termination,
                                                   "gain")) {

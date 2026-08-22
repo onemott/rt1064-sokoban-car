@@ -1,4 +1,49 @@
 # Changelog
+## Classic 首动作运行时查表与炸弹收益执行契约 - 2026-08-22
+
+### Changed
+
+- Classic exact/bounded 首动作选择新增固定容量运行时缓存；缓存键逐项包含墙体布局、车辆位置、箱子位置/active、目标位置/占用、炸弹位置、活动/自由索引、bounded 根成本签名和搜索模式。
+- 缓存只复用当前完整运行时状态的首动作，不读取地图名称、不内嵌答案路径、不按坐标或测试夹具分支；状态任一变化即不命中并重新规划。
+- Classic 炸弹收益路线带 `require_explosion` 契约，执行器不再用途中“顺手完成箱子”的前缀替代已计入总车程的实际爆炸；普通非收益炸弹路线仍保留通用完成前缀优化。
+
+### Verification
+
+- `verify_classic_bomb_gain_source.ps1`、Semantic 炸弹/事务/进度源码检查通过，`git diff --check` 通过。
+- ARMCLANG V6.24 全量重建：`Code=677840 RO-data=36060 RW-data=1632 ZI-data=14456292`，`0 Error(s), 0 Warning(s)`。
+- Python 旧集成集仍有 9 个既有源码匹配失败和 1 个地图注册格式错误；未因这些历史断言改动生产逻辑。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：未修改炸弹半径、收益阈值、搜索预算或运动参数；缓存只保存既有选择结果。
+- [x] helper 选档正确：首动作缓存命中后仍返回原 selector 的 box/target slot，炸弹路线仍由现有距离优先 helper 生成。
+- [x] global 残留：缓存只保存不可变选择结果；`require_explosion` 随路线局部设置，不跨回合复用炸弹对象。
+- [x] 流程/结构 5 路对称：exact/bounded 均走同一完整状态键；普通炸弹与收益炸弹仅按显式契约决定是否允许完成前缀。
+
+## Classic 炸弹收益门控与物理回退修复 - 2026-08-22
+
+### Changed
+
+- Classic 可选炸弹不再因为存在任意短直达完成路线而提前退出；直达路线和炸弹路线都进入
+  完整的“炸弹行驶格距 + 炸后剩余匹配”车辆总路程比较，只有严格缩短才执行。
+- 决策图没有为候选墙生成增量 delta 时，改为回退到炸后完整物理匹配评估。增量图仅作加速，
+  不再作为候选合法性的硬门，避免运行时静默跳过实际有效的炸墙优化。
+- 判定仍只依赖当前地图、箱子/目标/TNT 状态和车辆路程；未加入地图名、固定坐标、答案路径
+  或持久化查表分支。第一关继续使用通用 exact/bounded joint 规划。
+
+### Verification
+
+- 新增 `verify_classic_bomb_gain_source.ps1`，与 Semantic 炸弹/事务/中立性源码审计通过。
+- ARMCLANG V6.24 全量构建：`Code=673296 RO-data=36060 RW-data=1632 ZI-data=14448868`，
+  `0 Error(s), 0 Warning(s)`；尚未进行 COM12 实车炸弹动作复测。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：未修改炸弹半径、收益阈值或运动参数；仅移除错误硬门并补物理回退。
+- [x] helper 选档正确：继续使用当前炸弹路线和完整匹配 helper，未改 profile/方向输入。
+- [x] global 残留：delta 缺失时只切换局部 `eval_delta` 指针，事务模拟仍由既有 scope 回滚。
+- [x] 流程/结构 5 路对称：可选/必需/路径炸弹均继续进入统一 `execute_bomb_route()`。
+
 ## Semantic 炸弹提前推动按车辆总路程严格优化 - 2026-08-22
 
 ### Changed
