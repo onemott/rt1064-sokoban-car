@@ -1,4 +1,50 @@
 # Changelog
+## Classic 大集合可选搜索统一时限 - 2026-08-22
+
+### Changed
+
+- 大于 `CLASSIC_JOINT_EXACT_MAX_ACTIVE` 的 bounded 联合选路和完整
+  progress-prefix 比较不再各自消耗独立时间；两者在一次 Classic 求解中共享
+  `CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS` 的累计预算。预算耗尽后只放弃可选优化，
+  回到已有 Hungarian、完整有限边和恢复链，不把超时当成数学不可达。
+- `CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS` 由原 progress-prefix 独占的 `1800ms`
+  收紧为全体可选搜索共用的 `1000ms`（❗EXCEPTION❗ 用户本轮明确要求 Classic
+  尽量在 3 秒内）。三箱及以下 exact 联合尾段、必需炸弹、死锁恢复和动作合法性检查
+  均不受此预算裁剪。
+- bounded 搜索若在前沿中途超时，显式丢弃当前部分最优项，禁止缓存或执行依赖缓存冷热、
+  中断负载的半截结果。完整状态首动作缓存命中仍可直接复用已完成的结果。
+- 生产判断只读取当前活动任务数、累计计算时间和当前规划状态；没有地图名称、坐标、
+  registry 序号或期望路径分支。按项目规则一并纳入用户新增的最新 `maps.h` 测试地图
+  与 Keil `uvoptx` 断点会话改动。
+
+### Verification
+
+- 当前 `maps.h` SHA-256=
+  `3228560F6074A70FCF4CE75595920642A1598A067070BFCA00FDCA9EFF1587CD`；本轮板端
+  定向集合固定为最新 Classic `map_-0/-1/-2/-4/-5`，后续模式回归使用同一 registry
+  的 `map_0..5` 与 `map_t0..5`，不沿用旧地图计时冒充结果。
+- 20/20 C++ host tests 通过；14 项相关源码门禁通过。既有
+  `verify_s_curve_jerk_wiring.ps1` 仍因 PWA 文本映射断言失败，与本轮求解器无关。
+- Python 旧集成集仍为 9 个既有源码文本匹配失败；当前用户 registry 中重复的 `map_4`
+  另触发 1 个名称唯一性错误，未擅自改名。
+- ARMCLANG V6.24 全量重建：`Code=678088 RO-data=38948 RW-data=1632
+  ZI-data=14456292`，`0 Error(s), 0 Warning(s)`；AXF SHA-256=
+  `C44E9D574F5A72928448556F3E30D63AD6D4B51F373A7DDECC41CDC9461AEE01`。
+- 结构上可选大集合搜索由“bounded 无时限 + progress 最多 1800ms”收敛为两者总计
+  最多 1000ms。整局是否全部低于 3 秒仍须用户用上述最新地图在板端 SDBG 复测，当前
+  不以编译或旧串口日志代替实测结论。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：唯一数值变化是用户明确授权的可选搜索总预算 `1000ms`；未修改
+  路程评分、炸弹收益、爆炸半径、运动参数或 PID。
+- [x] helper 选档正确：三箱及以下仍走原 exact selector；大集合 bounded 超时后仍走
+  原 Hungarian/恢复 helper，未改变 profile、bucket、方向或虚拟车头输入。
+- [x] global 残留：累计预算字段在每次 `classic_solve_greedy()` 入口清零，每个 scope
+  退出时停止计时；超时结果不写首动作缓存。
+- [x] 流程/结构 5 路对称：Classic 正式/SDBG 共用同一入口和预算；Semantic、Bomb、
+  统一 `execute_plan_step_by_step()` 及所有动作提交路径未分叉。
+
 ## Classic 首动作运行时查表与炸弹收益执行契约 - 2026-08-22
 
 ### Changed

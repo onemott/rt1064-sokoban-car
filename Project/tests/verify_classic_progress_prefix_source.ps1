@@ -175,7 +175,7 @@ if ($body -notmatch
 }
 
 if ($body -notmatch
-    'ClassicOptionalSearchBudgetScope\s+optional_budget\s*\(\s*true\s*,\s*CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS' -or
+    'ClassicOptionalSearchBudgetScope\s+optional_budget\s*\(\s*true\s*,\s*CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS' -or
     $body -notmatch 'completing_route_found[\s\S]*classic_predict_full_completion_vehicle_distance\s*\(\s*&baseline_full_vehicle_distance\s*,' -or
     $body -notmatch
     'classic_optional_search_budget_exhausted' -or
@@ -321,12 +321,50 @@ if ($header -match 'CLASSIC_PROGRESS_COMPLETE_COMPARE_MAX_ACTIVE') {
     throw 'Classic complete-route exchange still contains a fixed box-count gate'
 }
 
-$progressCompleteTimeMatch = [regex]::Match(
+$optionalSearchTimeMatch = [regex]::Match(
     $header,
-    '#define\s+CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS\s+(\d+)U')
-if (-not $progressCompleteTimeMatch.Success -or
-    [int]$progressCompleteTimeMatch.Groups[1].Value -ne 1800) {
-    throw 'Classic complete-route exchange must use the shared 1800 ms compute budget'
+    '#define\s+CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS\s+(\d+)U')
+if (-not $optionalSearchTimeMatch.Success -or
+    [int]$optionalSearchTimeMatch.Groups[1].Value -ne 1000) {
+    throw 'Classic optional route searches must share the 1000 ms compute budget'
+}
+
+$boundedBudgetPattern =
+    'else\s+if\s*\(\s*classic_route_horizon_enabled[\s\S]*?' +
+    'ClassicOptionalSearchBudgetScope\s+optional_budget\s*\(\s*true\s*,\s*' +
+    'CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS[\s\S]*?' +
+    'classic_select_bounded_route\s*\('
+if ($body -notmatch $boundedBudgetPattern) {
+    throw 'Classic large-set bounded selection is outside the shared optional budget'
+}
+
+$boundedSelectorStart = $source.IndexOf(
+    'bool SemanticSolver::classic_select_bounded_route(')
+$boundedSelectorEnd = $source.IndexOf(
+    'bool SemanticSolver::classic_opportunistic_completion_leaves_finite_assignment(',
+    $boundedSelectorStart + 1)
+if ($boundedSelectorStart -lt 0 -or
+    $boundedSelectorEnd -le $boundedSelectorStart) {
+    throw 'Classic bounded selector boundaries are missing'
+}
+$boundedSelector = $source.Substring(
+    $boundedSelectorStart,
+    $boundedSelectorEnd - $boundedSelectorStart)
+if ($boundedSelector -notmatch
+    'classic_evaluate_bounded_sequence\s*\([\s\S]*?' +
+    'classic_optional_search_budget_active\s*&&\s*' +
+    'classic_optional_search_budget_exhausted\s*\)\s*\{\s*return\s+false') {
+    throw 'Classic bounded selector can commit a partial timed frontier'
+}
+
+$exactBranch = [regex]::Match(
+    $body,
+    'if\s*\(\s*nb\s*<=\s*CLASSIC_JOINT_EXACT_MAX_ACTIVE\s*\)' +
+    '(?<branch>[\s\S]*?)else\s+if\s*\(\s*classic_route_horizon_enabled')
+if (-not $exactBranch.Success -or
+    $exactBranch.Groups['branch'].Value -match
+        'ClassicOptionalSearchBudgetScope|classic_optional_search_budget_expired') {
+    throw 'Classic exact small-tail selection must remain outside the optional budget'
 }
 
 Write-Output 'verify_classic_progress_prefix_source: PASS'

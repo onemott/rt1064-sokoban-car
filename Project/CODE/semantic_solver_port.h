@@ -289,7 +289,10 @@
 // feasibility guard; switch to complete joint sequencing for the small tail.
 // This is a uniform runtime-input budget shared by physical runs and SDBG.
 #define CLASSIC_JOINT_EXACT_MAX_ACTIVE 3
-#define CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS 1800U
+/* Shared by every optional large-set route search in one Classic solve.
+ * Exact small tails and correctness/recovery paths remain outside this
+ * budget; expiry only falls back to the existing executable assignment. */
+#define CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS 1000U
 
 // Semantic ranking runs repeatedly during recognition and bomb replanning.
 // Keep one exact next action, then price the remaining assignment with the

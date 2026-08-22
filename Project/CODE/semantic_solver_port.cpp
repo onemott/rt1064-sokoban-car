@@ -26422,6 +26422,10 @@ bool SemanticSolver::classic_select_bounded_route(
         target_indices, nt,
         root_cost, root_n,
         root_assignment);
+    if (classic_optional_search_budget_active &&
+        classic_optional_search_budget_exhausted) {
+        return false;
+    }
     if (!choice.feasible || choice.first_box_index < 0 ||
         choice.first_target_index < 0) {
         return false;
@@ -30400,7 +30404,7 @@ bool SemanticSolver::classic_solve_greedy() {
 
         ClassicOptionalSearchBudgetScope optional_budget(
             true,
-            CLASSIC_PROGRESS_COMPLETE_COMPARE_BUDGET_MS,
+            CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS,
             classic_optional_search_budget_active,
             classic_optional_search_budget_exhausted,
             classic_optional_search_budget_start_tick,
@@ -32667,11 +32671,19 @@ bool SemanticSolver::classic_solve_greedy() {
                                            &joint_choice);
         } else if (classic_route_horizon_enabled(
                        nb, CLASSIC_JOINT_EXACT_MAX_ACTIVE)) {
-            joint_plan_found =
-                classic_select_bounded_route(box_indices, nb,
-                                             tgt_indices, nt,
-                                             cost, n, assignment,
-                                             &joint_choice);
+            ClassicOptionalSearchBudgetScope optional_budget(
+                true,
+                CLASSIC_OPTIONAL_SEARCH_TOTAL_BUDGET_MS,
+                classic_optional_search_budget_active,
+                classic_optional_search_budget_exhausted,
+                classic_optional_search_budget_start_tick,
+                classic_optional_search_budget_ticks,
+                classic_optional_search_budget_consumed_ticks);
+            joint_plan_found = classic_select_bounded_route(
+                box_indices, nb,
+                tgt_indices, nt,
+                cost, n, assignment,
+                &joint_choice);
         }
         if (joint_plan_found) {
             best_b = joint_choice.box_slot;
