@@ -363,10 +363,10 @@ LEFT 正偏置 → 向后、RIGHT 正偏置 → 向前
 {                                                                       \
     { {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.5*JERK_DEC(1.0f, 3.5f)}, \
       {1.0f, 4.5f, 3.5f, 0.0f, JERK_ACC(1.0f, 4.5f), 1.0*JERK_DEC(1.0f, 3.5f)} },  /* SEG0 (0-50cm): FWD_BACK, LATERAL */ \
-    { {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
-    { {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
-      {1.8f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} },  /* SEG1 (50-100cm): FWD_BACK, LATERAL */ \
+    { {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.5*JERK_DEC(2.0f, 3.5f)}, \
+      {1.5f, 4.5f, 3.5f, 0.0f, JERK_ACC(2.0f, 4.5f), 1.0*JERK_DEC(2.0f, 3.5f)} }   /* SEG2 (>100cm): FWD_BACK, LATERAL */ \
 }
 
 #define DUCT_LEVEL_2_MOTION_PROFILE_GRID_INITIALIZER                     \

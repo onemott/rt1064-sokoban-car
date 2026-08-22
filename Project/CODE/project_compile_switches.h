@@ -1226,7 +1226,7 @@
 #ifdef LEVEL_TASK_VERIFY_ENABLED
 #error "LEVEL_TASK_VERIFY_ENABLED 已在 project_compile_switches.h 之前被定义。唯一真源必须保留在 Project/CODE/project_compile_switches.h。"
 #endif
-#define LEVEL_TASK_VERIFY_ENABLED  (1)
+#define LEVEL_TASK_VERIFY_ENABLED  (0)
 
 #if (LEVEL_TASK_VERIFY_ENABLED != 0) && (LEVEL_TASK_VERIFY_ENABLED != 1)
 #error "LEVEL_TASK_VERIFY_ENABLED 只支持 0 或 1。"
