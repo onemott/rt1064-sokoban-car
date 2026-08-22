@@ -503,6 +503,8 @@ public:
     };
     SemanticMappingEntry mapping[MAX_BOXES];
     int mapping_count;
+    int forced_target_by_box[MAX_BOXES];
+    int forced_box_by_target[MAX_TARGETS];
 
     // Identification State
     volatile bool waiting_for_id;
@@ -913,6 +915,28 @@ private:
               affected_mask(0) {}
     };
 
+    struct ObservationBombCandidate {
+        bool found;
+        SemanticActionKind kind;
+        BombRouteSelection route;
+        point wall;
+        int baseline_suffix_cost;
+        int after_suffix_cost;
+        int total_vehicle_distance;
+        int net_gain;
+        bool related_to_observation;
+
+        ObservationBombCandidate()
+            : found(false),
+              kind(SemanticActionKind::NONE),
+              wall(-1, -1),
+              baseline_suffix_cost(CLASSIC_INF_COST),
+              after_suffix_cost(CLASSIC_INF_COST),
+              total_vehicle_distance(CLASSIC_INF_COST),
+              net_gain(0),
+              related_to_observation(false) {}
+    };
+
     struct UncertainBoxPrefixPlan {
         bool found;
         int box_index;
@@ -1268,6 +1292,15 @@ private:
     bool semantic_verified_counts_closed() const;
     bool reopen_semantic_closure_conflicts();
     bool apply_semantic_closure_inference();
+    bool apply_semantic_forced_pair_inference();
+    bool semantic_box_has_forced_pair(int box_index) const;
+    bool semantic_target_has_forced_pair(int target_index) const;
+    int semantic_box_target_entry_type(int box_index) const;
+    int semantic_target_target_entry_type(int target_index) const;
+    bool semantic_box_completion_known(int box_index) const;
+    bool semantic_target_completion_known(int target_index) const;
+    bool semantic_box_requires_observation(int box_index) const;
+    bool semantic_target_requires_observation(int target_index) const;
     bool mark_semantic_single_pair_closure(int box_index,
                                            int target_index,
                                            int semantic_slot);
@@ -1297,6 +1330,13 @@ private:
                                            int* out_path_index,
                                            int* out_near_dist);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
+    bool select_observation_bomb_candidate(
+        const ObservationPlan& blocked_plan,
+        bool allow_suffix_only_optional,
+        ObservationBombCandidate* selected);
+    bool execute_observation_bomb_candidate(
+        const ObservationBombCandidate& selected,
+        const ObservationPlan& blocked_plan);
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
 
@@ -1324,6 +1364,10 @@ private:
     //   排除 exclude_box_idx: box 自己跑 chain 时不算 essential (自己的死锁墙需 essential bomb 撞).
     //   返回 bitmask: bit b=1 表示 bomb b essential.
     uint32_t compute_essential_bombs(int exclude_box_idx);
+    bool collect_bomb_requirement_matching(int exclude_box_idx,
+                                           uint32_t requirement_masks[32],
+                                           point requirement_walls[32],
+                                           int* requirement_count);
 
     // Chain Bomb Unlock Executor (2026-06-15 [chain-bomb-unlock-v3])
     //   mode-agnostic 兜底: 对单个 stuck box 找 chain wall 序列,

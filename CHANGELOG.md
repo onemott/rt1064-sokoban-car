@@ -1,4 +1,93 @@
 # Changelog
+## Semantic 炸弹提前推动按车辆总路程严格优化 - 2026-08-22
+
+### Changed
+
+- 可选提前推 TNT 现在只在“不炸完整识别后缀”与“炸弹行驶格距 + 炸后重新选择的完整识别后缀”
+  都成功求得，且后者严格更短时进入统一 OBSERVE/PUSH/BOMB 调度；等距、变长或任一后缀
+  不完整都拒绝，不再因为局部下一次观察变短就强制抢占其他对象。
+- 完整后缀允许炸墙后重新选择任意当前待识别箱/目标，并保留完整 TNT 需求二分匹配证明；
+  需要保留的炸弹不会被可选动作消耗，除非该候选本身证明剩余任务仍完整可解。
+- 炸弹候选仍只扫描当前地图几何和既有近炸弹墙半径，必需解锁路径继续使用全墙扫描；
+  生产判定不读取地图名、固定坐标、测试顺序、历史路径或基准耗时。
+- 完整后缀净收益统一使用车辆实际格距；观察转向只参与同格距候选的稳定排序，不再被当作
+  车辆路程累加，避免“只少转弯却误判为路程收益”。
+
+### Verification
+
+- 20/20 C++ host tests、13/13 相关源码门禁、`git diff --check` 通过；新增测试覆盖
+  严格正收益、等距/变长拒绝、后缀不完整拒绝、资源保护和纯车辆格距饱和。
+- ARMCLANG V6.24 全量诊断构建：`Code=673752 RO-data=36076 RW-data=1632
+  ZI-data=14448868`，0 error / 0 warning；烧录日志包含 `Erase Done / Programming Done /
+  Application running / Flash Load finished`。正式配置同时将 Keil target define、`maps.h`
+  的 `SDBG_ENABLED`、`SDBG_VERBOSE`、`RTT_LOG_ENABLED` 恢复为 0；全量静默构建为
+  `Code=656608 RO-data=31304 RW-data=1628 ZI-data=14448872`，0 error / 0 warning，
+  AXF SHA-256=`09F9E03DF0A5A34077526DB45A6550B1B3E31E735AC91152711A49B593BD3F8D`；
+  正式固件烧录同样包含四个成功标记。
+- COM12 固定顺序板测 t0-t3：
+
+  | map | time | moves | vehicle distance | result |
+  | --- | ---: | ---: | ---: | --- |
+  | t0 | 1243 ms | 72 | 117 | solved, 0 active |
+  | t1 | 1941 ms | 76 | 121 | solved, 0 active |
+  | t2 | 1013 ms | 54 | 87 | solved, 0 active |
+  | t3 | 1024 ms | 62 | 121 | solved, 0 active |
+
+- 四图 replay 均无 MOVE 对象变化、斜向 PUSH 或非法 EXPLODE，最终 `targets=none`；t0/t1
+  的 `(8,2)` TNT 仍按几何收益先推至 `(6,2)` 再爆破，t2/t3 选择各自当前更短的 `(8,3)`
+  入口，证明规则不是地图坐标特判。识别链额外样本从当前非 t4 registry 中一次固定为 t2，
+  已包含在上表与 replay 审计中，失败时不重抽。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：候选比较统一为车辆格距，转向仅作等距决胜；未改运动参数、炸弹半径或惩罚系数。
+- [x] helper 选档正确：只复用观察/炸弹路线 helper，未进入 profile、bucket、方向或虚拟车头映射。
+- [x] global 残留：完整后缀在事务模拟中计算，候选选择后统一执行；失败/重规划不遗留模拟箱、墙或炸弹状态。
+- [x] 流程/结构 5 路对称：Pre-ID 与 Phase 1 共用四类动作门控，普通/可选/必需炸弹最终都进入统一执行器。
+
+## Semantic 炸弹资源证明与边缘强制匹配交付版 - 2026-08-22
+
+### Changed
+
+- Pre-ID `pair-prepare` 与 Phase 2 `bomb-optional` 在执行爆炸前，使用最多 32 项的
+  二分匹配证明：爆炸消耗一颗 TNT 后，其余必需墙仍能由不同 TNT 完整覆盖。资源耗尽、
+  未知配对或不完整依赖证明不再被当作“没有炸弹需求”。
+- 未识别语义关系下，可选观察爆炸仅在剩余活动箱对全部可用目标均物理可达时放行；
+  链式准备仍要求已识别或闭包确认的箱目标关系，匿名任意配对不能授权破坏性动作。
+- 新增基于当前最大推达拓扑的强制边判定：只有完整匹配存在，且删除该边后完整匹配
+  消失，才跳过这对箱和目标的实物识别。判定忽略可炸内墙和其他物体，只保留不可越过
+  的地图边界，不读取地图名、固定坐标、对象顺序或期望路线。
+- 双方都未知的强制边使用独立匿名 token，不写 `real_id`、不置相机 `verified`。
+  目标入口策略只允许对应箱在对应目标完成；其他未知箱/目标仍保持原拒绝语义。
+  每次闭包前按当前活动实体和最大拓扑重验 token，不再强制时自动解除。
+- 按项目规则一并保留并提交用户更新的 `maps.h`、Keil 会话文件与 `Project.7z`。
+
+### Verification And Known Follow-up
+
+- 20/20 C++ host tests通过；`verify_semantic_scheduler_neutrality`、
+  `verify_solver_robustness_source`、`verify_task_spanning_source`、
+  `verify_classic_progress_prefix_source` 与 `git diff --check` 通过。
+- 正式开关为 `SDBG_ENABLED=0`、`SDBG_VERBOSE=0`、`RTT_LOG_ENABLED=0`。
+  ARMCLANG V6.24 全量构建 `Code=670944 RO-data=35980 RW-data=1632
+  ZI-data=14448868`，0 error / 0 warning；AXF SHA-256=
+  `BA4675064F490A9EC2C1663A0EF2D724D057C274DBC2534BBF9A211AE038EA86`。
+  下载日志包含 `Erase Done / Programming Done / Application running /
+  Flash Load finished`。
+- `map_t4` 的强制 token 最终目标入口问题已完成通用代码修复和主机回归，但按用户要求
+  本版先交付，尚未进行当前正式固件的 t4 板端闭环；不得把本条视为 t4 已验收。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：炸弹需求、资源掩码、匹配边和匿名 token 含义一致；未修改运动参数、
+  路径评分系数或爆炸半径。
+- [x] helper 选档正确：新增 helper 只处理求解器拓扑、资源与目标入口类型，未进入
+  profile、bucket、方向或虚拟车头映射。
+- [x] global 残留：强制边数组构造时全量初始化；实体完成、关系失效或拓扑变化时重验并
+  解除，所有变更同步提交规划缓存 epoch。
+- [x] 流程/结构 5 路对称：Pre-ID/Phase 2 共用资源匹配证明；规划后与统一执行前的
+  target-entry 都通过同一匿名 token helper，最终动作仍统一进入
+  `execute_plan_step_by_step()`。
+
 ## Classic 完整车辆路程优先与通用中转交换 - 2026-08-21
 
 ### Changed

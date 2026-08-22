@@ -16,7 +16,15 @@ struct TargetEntryTarget {
 enum TargetEntryType {
     TARGET_ENTRY_ANY_TYPE = -1,
     TARGET_ENTRY_UNKNOWN_TYPE = -2,
+    TARGET_ENTRY_FORCED_PAIR_TYPE_BASE = 16,
 };
+
+/** Returns a routing-only type for one anonymous, proven box-target pair. */
+inline int target_entry_forced_pair_type(int box_index) {
+    return box_index >= 0
+         ? TARGET_ENTRY_FORCED_PAIR_TYPE_BASE + box_index
+         : TARGET_ENTRY_UNKNOWN_TYPE;
+}
 
 /** Metrics used to rank already-safe box routes. */
 struct BoxRouteCost {
