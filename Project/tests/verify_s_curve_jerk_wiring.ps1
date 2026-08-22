@@ -49,12 +49,12 @@ foreach ($combo in 27..29) {
 }
 
 foreach ($assignment in @(
-    'int bucket = combo - 27',
+    'int seg = combo - 27',
     'isnan(val) || isinf(val) || val <= 0.0f',
-    'g_profile_grid[bucket][0].j_acc = val',
-    'g_profile_grid[bucket][0].j_dec = val',
-    'g_profile_grid[bucket][1].j_acc = val',
-    'g_profile_grid[bucket][1].j_dec = val'
+    'g_profile_grid[seg][0].j_acc = val',
+    'g_profile_grid[seg][0].j_dec = val',
+    'g_profile_grid[seg][1].j_acc = val',
+    'g_profile_grid[seg][1].j_dec = val'
 )) {
     if (-not $pwaSource.Contains($assignment)) {
         throw "PWA write mapping missing: $assignment"
