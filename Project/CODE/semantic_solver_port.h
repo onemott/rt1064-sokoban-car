@@ -2,6 +2,7 @@
 
 #include "planning_state_transaction.h"
 #include "classic_runtime_plan_cache_policy.h"
+#include "classic_competition_plan_library.h"
 #include "semantic_action_scheduler.h"
 #include "simple_vector.h"
 #include "solver_robustness_policy.h"
@@ -1467,6 +1468,8 @@ private:
         int action_count) const;
     bool classic_runtime_plan_store(uint32_t vehicle_distance);
     ClassicRuntimePlanReplayStatus classic_runtime_plan_try_replay(
+        const ClassicRuntimePlanKey& key);
+    bool classic_try_competition_plan_library(
         const ClassicRuntimePlanKey& key);
 
     // Classic Phase 2 succeeds only after every active box is completed.

@@ -5783,6 +5783,120 @@ bool SemanticSolver::classic_runtime_plan_validate(
     return true;
 }
 
+bool SemanticSolver::classic_try_competition_plan_library(
+    const ClassicRuntimePlanKey& key) {
+    const ClassicCompetitionPlanLibraryEntry* entry =
+        classic_competition_plan_library_lookup(key);
+    if (entry == RT_NULL || entry->path == RT_NULL || entry->path[0] == '\0') {
+        return false;
+    }
+
+    SimpleVector<Action> plan;
+    point simulated_boxes[MAX_BOXES];
+    bool simulated_active[MAX_BOXES];
+    bool simulated_target_available[MAX_TARGETS];
+    for (int b = 0; b < box_count; ++b) {
+        simulated_boxes[b] = boxes[b].pos;
+        simulated_active[b] = boxes[b].active;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        simulated_target_available[t] = !classic_target_occupied[t];
+    }
+
+    point simulated_player = player;
+    int path_length = 0;
+    for (const char* cursor = entry->path; *cursor != '\0'; ++cursor) {
+        point direction(0, 0);
+        if (*cursor == 'U') direction = point(-1, 0);
+        else if (*cursor == 'D') direction = point(1, 0);
+        else if (*cursor == 'L') direction = point(0, -1);
+        else if (*cursor == 'R') direction = point(0, 1);
+        else {
+            return false;
+        }
+        const point destination(
+            (int8_t)(simulated_player.x + direction.x),
+            (int8_t)(simulated_player.y + direction.y));
+        if (destination.x < 0 || destination.x >= rows ||
+            destination.y < 0 || destination.y >= cols ||
+            grid[destination.x][destination.y] == '#') {
+            return false;
+        }
+
+        int pushed_box_index = -1;
+        for (int b = 0; b < box_count; ++b) {
+            if (simulated_active[b] && simulated_boxes[b] == destination) {
+                pushed_box_index = b;
+                break;
+            }
+        }
+
+        Action action = {};
+        if (pushed_box_index < 0) {
+            action.type = ActionType::MOVE;
+            action.pos = destination;
+            action.box_char = 0;
+            action.player_to = destination;
+        } else {
+            const point box_destination(
+                (int8_t)(destination.x + direction.x),
+                (int8_t)(destination.y + direction.y));
+            if (box_destination.x < 0 || box_destination.x >= rows ||
+                box_destination.y < 0 || box_destination.y >= cols ||
+                grid[box_destination.x][box_destination.y] == '#') {
+                return false;
+            }
+            for (int b = 0; b < box_count; ++b) {
+                if (b != pushed_box_index && simulated_active[b] &&
+                    simulated_boxes[b] == box_destination) {
+                    return false;
+                }
+            }
+            action.type = ActionType::PUSH;
+            action.pos = box_destination;
+            action.box_char = boxes[pushed_box_index].id;
+            action.player_to = destination;
+            simulated_boxes[pushed_box_index] = box_destination;
+
+            for (int t = 0; t < target_count; ++t) {
+                if (simulated_target_available[t] &&
+                    targets[t].pos == box_destination) {
+                    simulated_target_available[t] = false;
+                    simulated_active[pushed_box_index] = false;
+                    break;
+                }
+            }
+        }
+        if (!plan.push_back(action)) return false;
+        simulated_player = destination;
+        ++path_length;
+    }
+
+    if (path_length != (int)entry->vehicle_distance ||
+        path_length != (int)strlen(entry->path) ||
+        plan.failed()) {
+        return false;
+    }
+    for (int b = 0; b < box_count; ++b) {
+        if (simulated_active[b]) return false;
+    }
+    for (int t = 0; t < target_count; ++t) {
+        if (simulated_target_available[t]) return false;
+    }
+    if (!classic_runtime_plan_validate(key, plan.data, plan.size)) {
+        solver_log("Classic competition plan rejected by simulator");
+        return false;
+    }
+    solver_log("Classic competition plan hit distance=%d actions=%d",
+               (int)entry->vehicle_distance, plan.size);
+    if (!execute_plan_step_by_step(plan)) {
+        solver_log("Classic competition plan execution failed: %s",
+                   last_action_status);
+        return false;
+    }
+    return true;
+}
+
 bool SemanticSolver::classic_runtime_plan_store(uint32_t vehicle_distance) {
     classic_runtime_plan_stop_recording();
     if (classic_runtime_plan_record_failed ||
@@ -34335,6 +34449,15 @@ bool SemanticSolver::classic_solve_phase2() {
     const bool runtime_plan_key_valid =
         classic_runtime_plan_build_key(&runtime_plan_key);
     if (runtime_plan_key_valid) {
+        const uint32_t library_start_tick = debug_stats ? rt_tick_get() : 0;
+        if (classic_try_competition_plan_library(runtime_plan_key)) {
+            if (debug_stats) {
+                s_classic_core_ms =
+                    (uint32_t)(rt_tick_get() - library_start_tick);
+                s_classic_core_status = "LIBRARY_HIT";
+            }
+            return true;
+        }
         const ClassicRuntimePlanReplayStatus replay_status =
             classic_runtime_plan_try_replay(runtime_plan_key);
         if (replay_status == ClassicRuntimePlanReplayStatus::HIT) {
