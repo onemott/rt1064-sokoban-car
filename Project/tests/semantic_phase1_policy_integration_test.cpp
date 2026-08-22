@@ -162,11 +162,72 @@ void test_data_driven_phase1_policy() {
                 "startup Pre-ID includes the safe PUSH competitor");
 }
 
+/** Optional bombs enter Phase 1 only with a strict complete-route saving. */
+void test_optional_bomb_complete_route_gate() {
+    const int infinite_distance = 999999;
+
+    SemanticActionRank shorter = semantic_make_optional_bomb_action_rank(
+        true, 30, true, 3, 20, infinite_distance);
+    expect_case(shorter.kind == SemanticActionKind::BOMB_OPTIONAL &&
+                    shorter.feasible &&
+                    shorter.total_vehicle_distance == 3,
+                "shorter complete optional-bomb route is schedulable");
+
+    SemanticActionRank equal = semantic_make_optional_bomb_action_rank(
+        true, 30, true, 5, 25, infinite_distance);
+    expect_case(!equal.feasible,
+                "equal complete optional-bomb route is rejected");
+
+    SemanticActionRank longer = semantic_make_optional_bomb_action_rank(
+        true, 30, true, 7, 25, infinite_distance);
+    expect_case(!longer.feasible,
+                "longer complete optional-bomb route is rejected");
+
+    SemanticActionRank incomplete_after =
+        semantic_make_optional_bomb_action_rank(
+            true, 30, false, 3, 20, infinite_distance);
+    expect_case(!incomplete_after.feasible,
+                "unproven post-bomb continuation is rejected");
+
+    SemanticActionRank incomplete_baseline =
+        semantic_make_optional_bomb_action_rank(
+            false, 30, true, 3, 20, infinite_distance);
+    expect_case(!incomplete_baseline.feasible,
+                "unproven baseline cannot authorize an optional bomb");
+
+    SemanticPhase1ActionSet actions;
+    actions.observation = make_rank(SemanticActionKind::OBSERVE, 8);
+    actions.bomb_optional = shorter;
+    expect_case(semantic_select_phase1_action(actions).kind ==
+                    SemanticActionKind::BOMB_OPTIONAL,
+                "profitable optional bomb competes in the global action set");
+
+    actions.observation = make_rank(SemanticActionKind::OBSERVE, 0);
+    expect_case(semantic_select_phase1_action(actions).kind ==
+                    SemanticActionKind::OBSERVE,
+                "current-cell observation still precedes an unrelated bomb");
+}
+
+/** Complete suffix proof counts driven cells, not quarter-turn tie-breaks. */
+void test_optional_bomb_suffix_uses_vehicle_distance_only() {
+    const int infinite_distance = 999999;
+    expect_case(semantic_observation_suffix_vehicle_total(
+                    12, 7, infinite_distance) == 19,
+                "observation suffix adds only the next driven distance");
+    expect_case(semantic_observation_suffix_vehicle_total(
+                    infinite_distance - 2,
+                    3,
+                    infinite_distance) == infinite_distance,
+                "observation suffix vehicle distance saturates safely");
+}
+
 }  // namespace
 
 /** Runs all data rows and returns a conventional host-test status. */
 int main() {
     test_data_driven_phase1_policy();
+    test_optional_bomb_complete_route_gate();
+    test_optional_bomb_suffix_uses_vehicle_distance_only();
     if (failures != 0) {
         printf("semantic_phase1_policy_integration_test: FAIL (%d)\n", failures);
         return 1;

@@ -6,6 +6,7 @@ $transactionPath = Join-Path $PSScriptRoot '..\CODE\planning_state_transaction.h
 $source = Get-Content -LiteralPath $sourcePath -Raw
 $header = Get-Content -LiteralPath $headerPath -Raw
 $transaction = Get-Content -LiteralPath $transactionPath -Raw
+$source = $source.Replace("`r`n", "`n")
 
 if ($header -notmatch 'FixedPlanningStateTransaction<100,\s*20,\s*4>') {
     throw 'solver must own the audited 100-record, 20-checkpoint journal'

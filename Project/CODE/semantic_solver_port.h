@@ -949,6 +949,28 @@ private:
               affected_mask(0) {}
     };
 
+    struct ObservationBombCandidate {
+        bool found;
+        SemanticActionKind kind;
+        BombRouteSelection route;
+        point wall;
+        int baseline_suffix_cost;
+        int after_suffix_cost;
+        int total_vehicle_distance;
+        int net_gain;
+        bool related_to_observation;
+
+        ObservationBombCandidate()
+            : found(false),
+              kind(SemanticActionKind::NONE),
+              wall(-1, -1),
+              baseline_suffix_cost(CLASSIC_INF_COST),
+              after_suffix_cost(CLASSIC_INF_COST),
+              total_vehicle_distance(CLASSIC_INF_COST),
+              net_gain(0),
+              related_to_observation(false) {}
+    };
+
     struct UncertainBoxPrefixPlan {
         bool found;
         int box_index;
@@ -1342,6 +1364,13 @@ private:
                                            int* out_path_index,
                                            int* out_near_dist);
     char get_dry_run_observed_id(const ObservationPlan& plan) const;
+    bool select_observation_bomb_candidate(
+        const ObservationPlan& blocked_plan,
+        bool allow_suffix_only_optional,
+        ObservationBombCandidate* selected);
+    bool execute_observation_bomb_candidate(
+        const ObservationBombCandidate& selected,
+        const ObservationPlan& blocked_plan);
     bool try_observation_bomb_unblock(const ObservationPlan& blocked_plan);
     bool execute_observation_turn(point target_pos, const char* pause_reason);
 

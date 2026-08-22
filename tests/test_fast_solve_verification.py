@@ -617,7 +617,7 @@ class CaptureTests(unittest.TestCase):
             r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S
         )
         arbitration = re.search(
-            r"bool\s+SemanticSolver::try_observation_bomb_unblock"
+            r"bool\s+SemanticSolver::select_observation_bomb_candidate"
             r"\s*\(.*?^\}",
             code_without_comments,
             re.S | re.M,
@@ -1588,9 +1588,11 @@ class CaptureTests(unittest.TestCase):
         )
         self.assertIsNotNone(delta_assignment)
         self.assertIn(
-            "score_classic_box_route(res, box_pos, tgt_pos)",
+            "score_vehicle_grid_distance(res.path)",
             delta_assignment.group(0),
         )
+        self.assertIn("classic_assignment_vehicle_cost(",
+                      delta_assignment.group(0))
         self.assertNotIn("score_subtask_result(res)", delta_assignment.group(0))
 
         for name in (
@@ -2195,7 +2197,8 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(greedy)
         self.assertNotIn("classic_try_fast_cost", real_cost.group(0))
         self.assertIn("return classic_compute_raw_cost(box_idx, target_idx).cost", real_cost.group(0))
-        self.assertIn("score_classic_box_route(res, box_pos, tgt_pos)", raw_cost.group(0))
+        self.assertIn("score_vehicle_grid_distance(res.path)", raw_cost.group(0))
+        self.assertIn("classic_assignment_vehicle_cost(", raw_cost.group(0))
         self.assertIn("distance_now", greedy.group(0))
         self.assertIn("mixed_score", greedy.group(0))
         self.assertIn("classic_completion_rank_better(", greedy.group(0))

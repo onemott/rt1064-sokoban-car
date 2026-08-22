@@ -11106,20 +11106,17 @@ bool SemanticSolver::estimate_semantic_observation_suffix_cost(
 
         const SuffixObservationCandidate& selected =
             best_current.exists ? best_current : best_global;
-        const int selected_cost = selected.exists
-            ? ::semantic_observation_route_cost(
+        const int next_total = selected.exists
+            ? semantic_observation_suffix_vehicle_total(
+                  total_cost,
                   selected.vehicle_distance,
-                  selected.rank.turn_quarters,
-                  0,
                   CLASSIC_INF_COST)
             : CLASSIC_INF_COST;
-        if (!selected.exists || selected_cost < 0 ||
-            selected_cost >= CLASSIC_INF_COST ||
-            total_cost > CLASSIC_INF_COST - selected_cost) {
+        if (!selected.exists || next_total >= CLASSIC_INF_COST) {
             return false;
         }
 
-        total_cost += selected_cost;
+        total_cost = next_total;
         ++observed_count;
         if (exclusive_cost_limit < CLASSIC_INF_COST &&
             total_cost >= exclusive_cost_limit) {
@@ -11475,7 +11472,12 @@ char SemanticSolver::get_dry_run_observed_id(const ObservationPlan& plan) const 
     return 0;
 }
 
-bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked_plan) {
+bool SemanticSolver::select_observation_bomb_candidate(
+    const ObservationPlan& blocked_plan,
+    bool allow_suffix_only_optional,
+    ObservationBombCandidate* selected) {
+    if (!selected) return false;
+    *selected = ObservationBombCandidate();
     if (bomb_count <= 0) return false;
     const int blocked_observation_cost =
         semantic_observation_equivalent_cost(blocked_plan);
@@ -11501,9 +11503,18 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
     int best_after_suffix_cost = CLASSIC_INF_COST;
     int best_after_suffix_count = 0;
     int best_saving = -CLASSIC_INF_COST;
+    bool best_related_to_observation = false;
     int evaluated = 0;
     BombRouteSelection best_route;
     const uint32_t essential_bomb_mask = compute_essential_bombs(-1);
+    uint32_t bomb_requirement_masks[32] = {0u};
+    point bomb_requirement_walls[32];
+    int bomb_requirement_count = 0;
+    const bool bomb_requirements_known = collect_bomb_requirement_matching(
+        -1,
+        bomb_requirement_masks,
+        bomb_requirement_walls,
+        &bomb_requirement_count);
 
     SimpleVector<point> candidate_walls;
     auto add_candidate_wall = [&](point wall) {
@@ -11524,9 +11535,27 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                                      bombs[b].y + dc4[d]));
         }
     }
-    for (int r = 1; r < rows - 1; ++r) {
-        for (int c = 1; c < cols - 1; ++c) {
-            add_candidate_wall(point(r, c));
+    if (cost_reduction_mode) {
+        for (int b = 0; b < bomb_count; ++b) {
+            const point bomb = bombs[b];
+            for (int r = bomb.x - SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS;
+                 r <= bomb.x + SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS;
+                 ++r) {
+                for (int c = bomb.y - SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS;
+                     c <= bomb.y + SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS;
+                     ++c) {
+                    if (heuristic(bomb, point(r, c)) <=
+                            SEMANTIC_PREID_NEAR_BOMB_WALL_RADIUS) {
+                        add_candidate_wall(point(r, c));
+                    }
+                }
+            }
+        }
+    } else {
+        for (int r = 1; r < rows - 1; ++r) {
+            for (int c = 1; c < cols - 1; ++c) {
+                add_candidate_wall(point(r, c));
+            }
         }
     }
 
@@ -11598,6 +11627,28 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
             const int wall_bomb_cost = wall_route.route_distance;
             const int wall_bomb_idx = wall_route.bomb_index;
             const SubtaskResult& wall_bomb_res = wall_route.result;
+            if (cost_reduction_mode) {
+                uint32_t fulfilled_requirements = 0u;
+                for (int ri = 0; ri < bomb_requirement_count; ++ri) {
+                    for (int removed_index = 0;
+                         removed_index < removed.size;
+                         ++removed_index) {
+                        if (removed[removed_index] ==
+                                bomb_requirement_walls[ri]) {
+                            fulfilled_requirements |= (uint32_t)1u << ri;
+                            break;
+                        }
+                    }
+                }
+                if (!bomb_requirements_known ||
+                    !solver_bomb_use_preserves_requirement_matching(
+                        bomb_requirement_masks,
+                        bomb_requirement_count,
+                        wall_bomb_idx,
+                        fulfilled_requirements)) {
+                    continue;
+                }
+            }
             if (cost_reduction_mode &&
                 wall_bomb_cost >= baseline_suffix_cost) {
                 continue;
@@ -11723,13 +11774,16 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
 
             if (!selected_bomb_resource_allowed || !candidate_admissible)
                 continue;
-            if (!semantic_observation_bomb_is_related(
+            const bool related_to_observation =
+                semantic_observation_bomb_is_related(
                     provisional_kind,
                     blocked_plan.reachable,
                     blocked_observation_cost,
                     blocked_reachable != 0,
                     blocked_after_observation_cost,
-                    CLASSIC_INF_COST)) {
+                    CLASSIC_INF_COST);
+            if (!related_to_observation &&
+                (!cost_reduction_mode || !allow_suffix_only_optional)) {
                 continue;
             }
 
@@ -11765,6 +11819,7 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                 best_after_suffix_cost = after_suffix_cost;
                 best_after_suffix_count = after_suffix_count;
                 best_saving = saving;
+                best_related_to_observation = related_to_observation;
                 best_route = wall_route;
             }
     }
@@ -11799,14 +11854,10 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
         return false;
     }
 
-    solver_log("P1 unblock: bomb wall (%d,%d) for observation (%d,%d)",
-               best_wall.x + 1,
-               best_wall.y + 1,
-               blocked_plan.target_pos.x + 1,
-               blocked_plan.target_pos.y + 1);
-    SDBG_LOG("[OBS-BOMB] wall0=(%d,%d) mode=%s reach=%d blocked=%d bomb=%d next=%d suffix=%d->%d n=%d->%d save=%d eval=%d\n",
+    SDBG_LOG("[OBS-BOMB-CAND] wall0=(%d,%d) mode=%s related=%d reach=%d blocked=%d bomb=%d next=%d suffix=%d->%d n=%d->%d save=%d eval=%d\n",
                best_wall.x, best_wall.y,
                cost_reduction_mode ? "cost" : "unblock",
+               best_related_to_observation ? 1 : 0,
                best_reachable,
                best_blocked_reachable,
                best_bomb_cost,
@@ -11817,19 +11868,58 @@ bool SemanticSolver::try_observation_bomb_unblock(const ObservationPlan& blocked
                best_after_suffix_count,
                best_saving,
                evaluated);
-    SDBG_LOG("[BOMBEXEC] source=phase1-observation-unblock wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d)\n",
-               best_wall.x, best_wall.y,
-               best_wall.x + 1, best_wall.y + 1,
-               blocked_plan.target_pos.x + 1,
-               blocked_plan.target_pos.y + 1);
-    if (!execute_bomb_route(best_route)) {
-        solver_log("P1 unblock failed: %s", last_action_status);
+    selected->found = true;
+    selected->kind = observation_bomb_kind;
+    selected->route = best_route;
+    selected->wall = best_wall;
+    selected->baseline_suffix_cost = baseline_suffix_cost;
+    selected->after_suffix_cost = best_after_suffix_cost;
+    selected->total_vehicle_distance = cost_reduction_mode
+        ? semantic_vehicle_total(best_bomb_cost,
+                                 best_after_suffix_cost,
+                                 CLASSIC_INF_COST)
+        : best_bomb_cost;
+    selected->net_gain = cost_reduction_mode ? best_saving : 0;
+    selected->related_to_observation = best_related_to_observation;
+    return true;
+}
+
+bool SemanticSolver::execute_observation_bomb_candidate(
+    const ObservationBombCandidate& selected,
+    const ObservationPlan& blocked_plan) {
+    if (!selected.found || !semantic_action_is_bomb(selected.kind)) {
         return false;
     }
-
+    solver_log("P1 bomb wall (%d,%d) for observation (%d,%d)",
+               selected.wall.x + 1,
+               selected.wall.y + 1,
+               blocked_plan.target_pos.x + 1,
+               blocked_plan.target_pos.y + 1);
+    SDBG_LOG("[BOMBEXEC] source=phase1-observation wall0=(%d,%d) wall1=(%d,%d) obs1=(%d,%d) kind=%s related=%d total=%d gain=%d\n",
+               selected.wall.x,
+               selected.wall.y,
+               selected.wall.x + 1,
+               selected.wall.y + 1,
+               blocked_plan.target_pos.x + 1,
+               blocked_plan.target_pos.y + 1,
+               semantic_action_kind_name(selected.kind),
+               selected.related_to_observation ? 1 : 0,
+               selected.total_vehicle_distance,
+               selected.net_gain);
+    if (!execute_bomb_route(selected.route)) {
+        solver_log("P1 bomb failed: %s", last_action_status);
+        return false;
+    }
     capture_replay_frame();
     print_grid();
     return true;
+}
+
+bool SemanticSolver::try_observation_bomb_unblock(
+    const ObservationPlan& blocked_plan) {
+    ObservationBombCandidate selected;
+    return select_observation_bomb_candidate(blocked_plan, false, &selected) &&
+           execute_observation_bomb_candidate(selected, blocked_plan);
 }
 
 namespace {
@@ -24211,15 +24301,44 @@ void SemanticSolver::solve_impl() {
             semantic_select_uncertain_box_prefix(
                 CLASSIC_INF_COST,
                 &initial_uncertain_prefix);
+        ObservationBombCandidate initial_optional_bomb;
+        const bool has_initial_optional_bomb =
+            initial_observation_reachable &&
+            select_observation_bomb_candidate(
+                next_obs_before_preid,
+                true,
+                &initial_optional_bomb) &&
+            initial_optional_bomb.kind == SemanticActionKind::BOMB_OPTIONAL;
+        SemanticPhase1ActionSet initial_actions;
+        initial_actions.observation.kind = SemanticActionKind::OBSERVE;
+        initial_actions.observation.feasible = initial_observation_reachable;
+        initial_actions.observation.total_vehicle_distance =
+            initial_observation_distance;
+        initial_actions.push.kind = SemanticActionKind::PUSH_BOX;
+        initial_actions.push.feasible = has_initial_uncertain_prefix;
+        initial_actions.push.total_vehicle_distance =
+            initial_uncertain_prefix.vehicle_distance;
+        initial_actions.push.mixed_score = initial_uncertain_prefix.mixed_score;
+        initial_actions.push_has_complete_consensus =
+            has_initial_uncertain_prefix;
+        initial_actions.push_landing_safe = has_initial_uncertain_prefix;
+        if (has_initial_optional_bomb) {
+            initial_actions.bomb_optional =
+                semantic_make_optional_bomb_action_rank(
+                    true,
+                    initial_optional_bomb.baseline_suffix_cost,
+                    true,
+                    initial_optional_bomb.route.route_distance,
+                    initial_optional_bomb.after_suffix_cost,
+                    CLASSIC_INF_COST);
+            initial_actions.bomb_optional.mixed_score =
+                initial_optional_bomb.route.route_cost;
+            initial_actions.bomb_optional.stable_primary =
+                initial_optional_bomb.wall.x * SOLVER_REPLAY_MAX_COLS +
+                initial_optional_bomb.wall.y;
+        }
         const SemanticActionRank initial_phase1_selected =
-            semantic_select_phase1_observe_push(
-                initial_observation_reachable,
-                initial_observation_distance,
-                has_initial_uncertain_prefix,
-                initial_uncertain_prefix.vehicle_distance,
-                initial_uncertain_prefix.mixed_score,
-                has_initial_uncertain_prefix,
-                has_initial_uncertain_prefix);
+            semantic_select_phase1_action(initial_actions);
         if (initial_phase1_selected.feasible) {
             phase1_action_cost_gate = true;
             initial_preid_cost_gate =
@@ -24232,8 +24351,17 @@ void SemanticSolver::solve_impl() {
                            : CLASSIC_INF_COST,
                        initial_preid_cost_gate);
         }
-        if (!semantic_preid_run_loop(&preid_action_taken,
-                                     initial_preid_cost_gate)) {
+        if (initial_phase1_selected.kind ==
+                SemanticActionKind::BOMB_OPTIONAL) {
+            if (!execute_observation_bomb_candidate(
+                    initial_optional_bomb,
+                    next_obs_before_preid)) {
+                stage_abort("preid");
+                return;
+            }
+            preid_action_taken = true;
+        } else if (!semantic_preid_run_loop(&preid_action_taken,
+                                            initial_preid_cost_gate)) {
 #if LEVEL_TASK_VERIFY_ENABLED
             if (should_return_after_verify_unsolvable("preid")) {
                 return;
@@ -24368,20 +24496,62 @@ void SemanticSolver::solve_impl() {
                 semantic_select_uncertain_box_prefix(
                     CLASSIC_INF_COST,
                     &uncertain_prefix);
+            ObservationBombCandidate optional_bomb;
+            const bool has_optional_bomb =
+                plan.reachable && observation_action_distance > 0 &&
+                bomb_count > 0 &&
+                select_observation_bomb_candidate(
+                    plan,
+                    true,
+                    &optional_bomb) &&
+                optional_bomb.kind == SemanticActionKind::BOMB_OPTIONAL;
+            SemanticPhase1ActionSet phase1_actions;
+            phase1_actions.observation.kind = SemanticActionKind::OBSERVE;
+            phase1_actions.observation.feasible = plan.reachable;
+            phase1_actions.observation.total_vehicle_distance =
+                observation_action_distance;
+            phase1_actions.push.kind = SemanticActionKind::PUSH_BOX;
+            phase1_actions.push.feasible = has_uncertain_prefix_candidate;
+            phase1_actions.push.total_vehicle_distance =
+                uncertain_prefix.vehicle_distance;
+            phase1_actions.push.mixed_score = uncertain_prefix.mixed_score;
+            phase1_actions.push_has_complete_consensus =
+                has_uncertain_prefix_candidate;
+            phase1_actions.push_landing_safe =
+                has_uncertain_prefix_candidate;
+            if (has_optional_bomb) {
+                phase1_actions.bomb_optional =
+                    semantic_make_optional_bomb_action_rank(
+                        true,
+                        optional_bomb.baseline_suffix_cost,
+                        true,
+                        optional_bomb.route.route_distance,
+                        optional_bomb.after_suffix_cost,
+                        CLASSIC_INF_COST);
+                phase1_actions.bomb_optional.mixed_score =
+                    optional_bomb.route.route_cost;
+                phase1_actions.bomb_optional.stable_primary =
+                    optional_bomb.wall.x * SOLVER_REPLAY_MAX_COLS +
+                    optional_bomb.wall.y;
+            }
             const SemanticActionRank phase1_selected =
-                semantic_select_phase1_observe_push(
-                    plan.reachable,
-                    observation_action_distance,
-                    has_uncertain_prefix_candidate,
-                    uncertain_prefix.vehicle_distance,
-                    uncertain_prefix.mixed_score,
-                    has_uncertain_prefix_candidate,
-                    has_uncertain_prefix_candidate);
+                semantic_select_phase1_action(phase1_actions);
             const bool has_uncertain_prefix =
                 phase1_selected.kind == SemanticActionKind::PUSH_BOX;
             const int phase1_action_distance_gate = phase1_selected.feasible
                 ? phase1_selected.total_vehicle_distance
                 : observation_action_distance;
+
+            if (phase1_selected.kind == SemanticActionKind::BOMB_OPTIONAL) {
+                if (!execute_observation_bomb_candidate(optional_bomb, plan)) {
+                    solver_log("Phase 1 optional bomb aborted: %s",
+                               last_action_status);
+                    stage_abort("phase1");
+                    return;
+                }
+                phase1_preid_skip_valid = false;
+                continue;
+            }
 
             if (bomb_count > 0) {
                 const uint32_t current_preid_epoch =
@@ -24503,12 +24673,6 @@ void SemanticSolver::solve_impl() {
 #endif
                 stage_abort("phase1");
                 return;
-            }
-
-            if (try_observation_bomb_unblock(plan)) {
-                SDBG_LOG("[OBS-P1] bomb cost-reduction applied, replanning observation\n");
-                phase1_preid_skip_valid = false;
-                continue;
             }
 
             if (!dry_run) {

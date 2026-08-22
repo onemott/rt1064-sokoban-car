@@ -23,6 +23,39 @@ inline bool semantic_phase1_action_better(const SemanticActionRank& candidate,
     return semantic_action_rank_better(candidate, incumbent);
 }
 
+/** Builds an optional-bomb action only when both complete routes are proven
+ * and taking the bomb now strictly reduces remaining vehicle distance. */
+inline SemanticActionRank semantic_make_optional_bomb_action_rank(
+    bool baseline_complete,
+    int baseline_vehicle_distance,
+    bool after_bomb_complete,
+    int bomb_route_distance,
+    int after_bomb_vehicle_distance,
+    int infinite_distance) {
+    SemanticActionRank rank;
+    rank.kind = SemanticActionKind::BOMB_OPTIONAL;
+    rank.total_vehicle_distance = bomb_route_distance;
+    if (!baseline_complete || !after_bomb_complete) return rank;
+
+    rank.feasible = semantic_vehicle_net_gain(
+        baseline_vehicle_distance,
+        bomb_route_distance,
+        after_bomb_vehicle_distance,
+        infinite_distance) > 0;
+    return rank;
+}
+
+/** Accumulates only physical vehicle grid distance for complete-suffix proof.
+ * Route turns may rank equal-distance observation legs, but are not distance. */
+inline int semantic_observation_suffix_vehicle_total(
+    int accumulated_vehicle_distance,
+    int next_vehicle_distance,
+    int infinite_distance) {
+    return semantic_vehicle_total(accumulated_vehicle_distance,
+                                  next_vehicle_distance,
+                                  infinite_distance);
+}
+
 /** Selects the best safe action from all four Phase 1 action kinds. */
 inline SemanticActionRank semantic_select_phase1_action(
     const SemanticPhase1ActionSet& actions) {

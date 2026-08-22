@@ -47,7 +47,7 @@ if ($scheduler -match 'semantic_action_equal_cost_priority' -or
 }
 
 $observationBombStart = $source.IndexOf(
-    'bool SemanticSolver::try_observation_bomb_unblock(')
+    'bool SemanticSolver::select_observation_bomb_candidate(')
 $observationBombEnd = $source.IndexOf("`nnamespace {", $observationBombStart)
 if ($observationBombStart -lt 0 -or
     $observationBombEnd -le $observationBombStart) {
@@ -58,7 +58,28 @@ $observationBombBody = $source.Substring(
     $observationBombEnd - $observationBombStart)
 if ($observationBombBody -notmatch
         'semantic_observation_bomb_is_related\([\s\S]{0,240}blocked_after_observation_cost') {
-    throw 'Observation bomb priority is not tied to the current observation result.'
+    throw 'Observation bomb relationship is not derived from the current observation result.'
+}
+if ($observationBombBody -notmatch 'allow_suffix_only_optional' -or
+    $observationBombBody -notmatch 'estimate_semantic_observation_suffix_cost' -or
+    $observationBombBody -notmatch 'semantic_vehicle_net_gain' -or
+    $observationBombBody -notmatch
+        'solver_bomb_use_preserves_requirement_matching') {
+    throw 'Suffix-only optional bombs lack complete-route or resource proof.'
+}
+
+$suffixStart = $source.IndexOf(
+    'bool SemanticSolver::estimate_semantic_observation_suffix_cost(')
+$suffixEnd = $source.IndexOf(
+    "`nbool SemanticSolver::semantic_find_current_observation(",
+    $suffixStart)
+if ($suffixStart -lt 0 -or $suffixEnd -le $suffixStart) {
+    throw 'Unable to isolate complete observation suffix cost proof.'
+}
+$suffixBody = $source.Substring($suffixStart, $suffixEnd - $suffixStart)
+if ($suffixBody -notmatch 'semantic_observation_suffix_vehicle_total' -or
+    $suffixBody -match 'total_cost\s*\+=\s*selected_cost') {
+    throw 'Observation suffix proof does not accumulate pure vehicle distance.'
 }
 
 $forbidden = @(
@@ -169,8 +190,10 @@ if ($startupStart -lt 0 -or $startupEnd -le $startupStart) {
     throw 'Unable to isolate startup Pre-ID scheduling.'
 }
 $startupScheduler = $source.Substring($startupStart, $startupEnd - $startupStart)
-if ($startupScheduler -notmatch 'semantic_select_phase1_observe_push') {
-    throw 'Startup Pre-ID bomb scheduling bypasses the safe PUSH competitor.'
+if ($startupScheduler -notmatch 'semantic_select_phase1_action' -or
+    $startupScheduler -notmatch 'initial_actions\.bomb_optional' -or
+    $startupScheduler -notmatch 'initial_actions\.push') {
+    throw 'Startup Pre-ID bomb scheduling bypasses the shared four-kind policy.'
 }
 
 $phase1Start = $source.IndexOf(
@@ -182,8 +205,10 @@ if ($phase1Start -lt 0 -or $phase1End -le $phase1Start) {
     throw 'Unable to isolate the Phase 1 global scheduler.'
 }
 $phase1Scheduler = $source.Substring($phase1Start, $phase1End - $phase1Start)
-if ($phase1Scheduler -notmatch 'semantic_select_phase1_observe_push') {
-    throw 'Phase 1 OBSERVE/PUSH selection bypasses the shared four-kind policy.'
+if ($phase1Scheduler -notmatch 'semantic_select_phase1_action' -or
+    $phase1Scheduler -notmatch 'phase1_actions\.bomb_optional' -or
+    $phase1Scheduler -notmatch 'phase1_actions\.push') {
+    throw 'Phase 1 OBSERVE/PUSH/BOMB selection bypasses the shared four-kind policy.'
 }
 if ($phase1Policy -notmatch
     'semantic_action_precedes_observation[\s\S]*semantic_select_phase1_action') {
@@ -191,7 +216,7 @@ if ($phase1Policy -notmatch
 }
 
 $unblockStart = $source.IndexOf(
-    'bool SemanticSolver::try_observation_bomb_unblock(')
+    'bool SemanticSolver::select_observation_bomb_candidate(')
 $unblockEnd = $source.IndexOf("`nnamespace {", $unblockStart)
 if ($unblockStart -lt 0 -or $unblockEnd -le $unblockStart) {
     throw 'Unable to isolate observation-unblock bomb scheduling.'

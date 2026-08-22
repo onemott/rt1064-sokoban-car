@@ -1,4 +1,40 @@
 # Changelog
+## 选择性合并远程 vision 最新求解器 - 2026-08-22
+
+### Changed
+
+- 抓取远程 `origin/vision` 最新提交 `fa90625`，在当前
+  `feat/level-motion-profile` 上仅吸收求解器与对应回归内容：
+  `793bf19` 的 Classic 完整车辆路程优先规划，以及 `fa90625` 的 Semantic
+  完整观察后缀/可选炸弹净收益调度。
+- Semantic 可选提前爆破现在比较“不爆破完整观察后缀”和“炸弹路线 + 爆破后完整
+  观察后缀”的纯车辆格距；等距、变长、后缀不完整或剩余 TNT 需求无法完整匹配时
+  均拒绝。当前分支已有的未知语义全组合物理可达保护继续保留。
+- Pre-ID 与 Phase 1 统一比较 OBSERVE / PUSH / REQUIRED BOMB / OPTIONAL BOMB，
+  最终动作仍进入既有 `execute_plan_step_by_step()` / 炸弹执行链；未修改运动执行层。
+- 明确排除远程提交夹带的 `maps.h`、`Project.7z`、Keil 工程/会话、日志与 SDBG
+  开关，以及 motion / speed / PID / IMU / ISR / UART 和全部控制参数差异。
+
+### Verification
+
+- C++ host tests `21/21`、无串口源码门禁 `13/13`、新增 Python solver 定向测试
+  `3/3` 通过；完整 Python 回归 `118 passed, 4 failed`，剩余失败分别属于现有地图
+  registry、DUCT 分段参数契约、Phase 3 旧源码断言和缺失 capture 分析 API，本次均未改动。
+- Keil ARMCLANG V6.24 唯一 target `nor_sdram_zf_dtcm_v6` 全量 Rebuild：
+  `Code=658032, RO-data=31252, RW-data=1620, ZI-data=14448880`，
+  `0 Error(s), 0 Warning(s)`。本项仅为构建证据，未刷板、未运行车上脚本。
+
+### Commit 前四项核对
+
+- [x] 决策块数值：Classic/Semantic 排名只依赖当前地图、当前状态和车辆格距；
+  未读取地图名、fixture、固定坐标、历史路径或基准耗时。
+- [x] helper 选档正确：只调用求解器路线、匹配与观察 helper，未进入 profile、
+  bucket、direction 或虚拟车头映射。
+- [x] global 残留：炸弹候选在事务模拟中回滚；选择完成后统一执行，不遗留模拟墙、
+  TNT、箱/目标或玩家状态。
+- [x] 流程/结构 5 路对称：保留当前关卡核验、Phase 3、终场旋转返航及统一执行入口；
+  控制层、参数层和 Keil 配置相对合并前基线保持不变。
+
 ## 选择性吸收本地 vision 最新求解器快照 - 2026-08-22
 
 ### Changed
