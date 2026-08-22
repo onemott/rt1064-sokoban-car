@@ -17693,6 +17693,11 @@ bool SemanticSolver::execute_bomb_task(point target_wall_in,
                                           &route)) {
         return false;
     }
+    /* A TASK_BOMB selection is an executable bomb operation, not merely an
+     * optional waypoint.  Keep the PUSH_BOMB + EXPLODE transaction intact;
+     * Classic completion-prefix shortcuts are only for routes that explicitly
+     * opt into replacement. */
+    route.require_explosion = true;
     if (route.route_distance >= max_vehicle_distance) {
         return false;
     }
@@ -31237,9 +31242,20 @@ bool SemanticSolver::classic_solve_greedy() {
                  best_after,
                  best_route.route_distance,
                  best_total_vehicle_distance);
-        best_route.require_explosion = true;
-        if (!flush_deferred_safe_prefix() ||
-            !execute_bomb_route(best_route)) return false;
+        if (!flush_deferred_safe_prefix()) return false;
+        BombRouteSelection executable_route;
+        if (!select_distance_first_bomb_route(best_route.required_wall,
+                                              false,
+                                              &executable_route)) {
+            return false;
+        }
+        executable_route.require_explosion = true;
+        SDBG_LOG("[BOMBEXEC] replan-after-deferred source=%s wall0=(%d,%d) distance=%d\n",
+                 reason_tag ? reason_tag : "classic-route-gain",
+                 executable_route.actual_wall.x,
+                 executable_route.actual_wall.y,
+                 executable_route.route_distance);
+        if (!execute_bomb_route(executable_route)) return false;
         capture_replay_frame();
         print_grid();
         return true;
@@ -33381,9 +33397,19 @@ bool SemanticSolver::classic_solve_greedy() {
                          best_total_vehicle_distance,
                          best_after,
                          best_removed);
-                best_route.require_explosion = true;
-                if (!flush_deferred_safe_prefix() ||
-                    !execute_bomb_route(best_route)) return false;
+                if (!flush_deferred_safe_prefix()) return false;
+                BombRouteSelection executable_route;
+                if (!select_distance_first_bomb_route(best_route.required_wall,
+                                                      false,
+                                                      &executable_route)) {
+                    return false;
+                }
+                executable_route.require_explosion = true;
+                SDBG_LOG("[BOMBEXEC] replan-after-deferred source=classic-target-column wall0=(%d,%d) distance=%d\n",
+                         executable_route.actual_wall.x,
+                         executable_route.actual_wall.y,
+                         executable_route.route_distance);
+                if (!execute_bomb_route(executable_route)) return false;
                 capture_replay_frame();
                 print_grid();
                 return true;
