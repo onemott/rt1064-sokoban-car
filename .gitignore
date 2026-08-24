@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -85,3 +85,7 @@ Project/MDK/codex_*.log
 
 # Codex zcode session plans (auto-generated), keep local only
 .zcode/
+
+# OpenART 板上运行日志（本机采集，不进仓）
+openartmini_number/digit_recognition_log.csv
+**/digit_recognition_log.csv

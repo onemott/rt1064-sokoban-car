@@ -1,4 +1,13 @@
 # Changelog
+## 国赛全国一等奖后开源 — 2026-08-24
+
+### Changed
+
+- 国赛（2026-08-21 ~ 08-23 @ 安徽大学）完赛，西科视觉九队获智能视觉组**全国一等奖**。
+- 公开文档从冲刺周收口改为赛后开源维护：更新 `README.md`、`AGENTS.md` 与
+  `docs/competition-brief.md` 的成绩表、时间表和注意事项。
+- 运行日志 `digit_recognition_log.csv` 加入 `.gitignore`，不进入开源默认分支。
+
 ## 开源准备：合并 feat/level-motion-profile 至 bd86754 — 2026-08-23
 
 ### Changed
