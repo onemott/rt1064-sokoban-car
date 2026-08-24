@@ -1,4 +1,21 @@
 # Changelog
+## 开源准备：合并 feat/level-motion-profile 至 bd86754 — 2026-08-23
+
+### Changed
+
+- `main` 快进吸收 `feat/level-motion-profile` 截止 `bd86754`（含该提交），不含其后
+  Classic 路径库/运行时缓存、蜂鸣反馈、实地 (6,2) 固定发车转换和后续 vision 移植。
+- 一并进入 `main`：三关独立 DUCT 速度 profile、Classic 完整车格距优先规划、
+  Semantic 完整炸弹路线优化，以及可选 Classic 搜索预算守卫。
+- 开源默认值回正：`LEVEL_TASK_VERIFY_ENABLED=1`；`maps.h` 恢复正式 sdbg 图库
+  （`map_single` / `map_30+` / `map_t*` / `map_n*` / `map_m*`），不带入分支上的
+  精简调试图。Keil `SDBG_ENABLED=0`、`RTT_LOG_ENABLED=0` 保持正式固件门控。
+
+### Path, Time And Verification
+
+- 合并方式为 `git merge --ff-only bd86754`，随后仅回正核验开关与正式地图表。
+- 板上 Keil 全量构建与实车回归仍由用户执行；本次不宣称板上验收。
+
 ## 选择性合并远程 vision 最新求解器 - 2026-08-22
 
 ### Changed

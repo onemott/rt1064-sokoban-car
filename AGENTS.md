@@ -135,10 +135,11 @@ Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`，改 solve
 
 ---
 
-## 5. 当前状态(2026-08-17)
+## 5. 当前状态(2026-08-23)
 
 - ✅ **区赛已结束 (2026-07-19):第三名 + 一等奖,晋级国赛**
 - ✅ **国赛是下一个节点:2026-08-21 ~ 08-23 @ 安徽大学,冲刺周**
+- ✅ `main` 已快进吸收 `feat/level-motion-profile` 截止 `bd86754`（开源准备）:三关独立 DUCT 速度 profile + Classic 完整车格距优先 + Semantic 完整炸弹路线 + 可选 Classic 搜索预算。其后路径库/缓存/蜂鸣/(6,2) 固定发车转换未并入。
 - ✅ `code_fiiiiinal3` 求解算法阶段移植已集成到 `main`;Classic / Semantic / Bomb 全部只走 `execute_plan_step_by_step()`
 - ✅ 从动轮里程计及其专用 KF 融合链已物理删除；正式位姿唯一链路为四主动轮编码器 + IMU 航向 + PoseObserver + ABS 锚定/固定回放/残差修正
 - ✅ 3x3 爆炸半径静默全量实验 47/47 收到 `Solve ended`;排除 map 32/41 地图数据问题后,有效地图 45/45 通过
